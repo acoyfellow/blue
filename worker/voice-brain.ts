@@ -135,8 +135,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
 
     if (kind === 'EndOfTurn') {
       const transcript = (msg.transcript ?? '').trim();
-      if (!transcript || transcript === lastTurnTranscript || inFlight) return;
-      lastTurnTranscript = transcript;
+      if (!transcript || inFlight) return;
       inFlight = true;
       const tTurn = performance.now();
       try {
@@ -164,7 +163,8 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
     }
   });
 
-  fluxWs.addEventListener('close', () => {
+  fluxWs.addEventListener('close', (ce) => {
+    try { server.send(JSON.stringify({ type: 'flux_closed', code: ce.code, reason: ce.reason })); } catch {}
     try {
       server.close();
     } catch {}

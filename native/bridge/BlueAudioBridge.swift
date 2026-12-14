@@ -66,6 +66,15 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
         self.outUid = outUid
     }
 
+    private var muteUntil: Date = .distantPast
+
+    var isMutedUpstream: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if let p = player, p.isPlaying { return true }
+        return Date() < muteUntil
+    }
+
     func play(data: Data) {
         lock.lock()
         defer { lock.unlock() }
@@ -77,9 +86,16 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
             p.prepareToPlay()
             p.play()
             player = p
+            muteUntil = Date().addingTimeInterval(p.duration + 0.35)
         } catch {
             emitJson(["event": "play_error", "error": error.localizedDescription])
         }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        lock.lock()
+        muteUntil = Date().addingTimeInterval(0.35)
+        lock.unlock()
     }
 
     func stop() {
@@ -87,6 +103,7 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
         defer { lock.unlock() }
         player?.stop()
         player = nil
+        muteUntil = .distantPast
     }
 }
 
@@ -200,7 +217,8 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
         emitJson(["event": "telemetry", "chunks": chunkCount, "maxRms": maxRmsSeen, "inDevice": inName, "outDevice": outName])
     }
 
-    let bytes = Data(bytes: int16Ptr, count: n * 2)
+    // Send silence upstream while Blue is speaking (+350ms tail) so phone speaker echo never loops back
+    let bytes = bluePlayer.isMutedUpstream ? Data(count: n * 2) : Data(bytes: int16Ptr, count: n * 2)
     ws.send(.data(bytes)) { _ in }
 }
 
