@@ -21,6 +21,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <string.h>
+#include "ring.h"
 
 enum {
     kObjectID_PlugIn      = kAudioObjectPlugInObject,
@@ -44,10 +45,7 @@ enum {
 #define kRingSamples      (kRingFrames * kNumChannels)
 #define kNumDevices       4
 
-typedef struct {
-    Float32 ring[kRingSamples];
-    UInt64  lastWriteEnd;
-} BlueRing;
+typedef BlueFifo BlueRing;
 
 typedef struct {
     AudioObjectID devId;
@@ -142,8 +140,8 @@ static OSStatus BA_Initialize(AudioServerPlugInDriverRef drv, AudioServerPlugInH
     mach_timebase_info(&tb);
     Float64 ticksPerSec = 1e9 * ((Float64)tb.denom / (Float64)tb.numer);
     gHostTicksPerFrame = ticksPerSec / kSampleRate;
-    memset(&gRingSpeak, 0, sizeof(gRingSpeak));
-    memset(&gRingHear, 0, sizeof(gRingHear));
+    blue_fifo_reset(&gRingSpeak);
+    blue_fifo_reset(&gRingHear);
     return noErr;
 }
 
@@ -442,10 +440,7 @@ static OSStatus BA_StartIO(AudioServerPlugInDriverRef d, AudioObjectID obj, UInt
     pthread_mutex_lock(&gStateLock);
     if (dev->ioUsers == 0) {
         dev->anchorHostTime = mach_absolute_time();
-        if (!dev->isInput) {
-            memset(dev->ring->ring, 0, sizeof(dev->ring->ring));
-            dev->ring->lastWriteEnd = 0;
-        }
+        if (!dev->isInput) blue_fifo_reset(dev->ring);
     }
     dev->ioUsers++;
     pthread_mutex_unlock(&gStateLock);
@@ -458,10 +453,7 @@ static OSStatus BA_StopIO(AudioServerPlugInDriverRef d, AudioObjectID obj, UInt3
     if (!dev) return kAudioHardwareBadObjectError;
     pthread_mutex_lock(&gStateLock);
     if (dev->ioUsers > 0) dev->ioUsers--;
-    if (dev->ioUsers == 0 && !dev->isInput) {
-        memset(dev->ring->ring, 0, sizeof(dev->ring->ring));
-        dev->ring->lastWriteEnd = 0;
-    }
+    if (dev->ioUsers == 0 && !dev->isInput) blue_fifo_reset(dev->ring);
     pthread_mutex_unlock(&gStateLock);
     return noErr;
 }
@@ -495,36 +487,15 @@ static OSStatus BA_BeginIOOperation(AudioServerPlugInDriverRef d, AudioObjectID 
 }
 
 static OSStatus BA_DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID obj, AudioObjectID stream, UInt32 cid, UInt32 op, UInt32 frames, const AudioServerPlugInIOCycleInfo* info, void* mainBuf, void* secBuf) {
-    (void)d; (void)stream; (void)cid; (void)secBuf;
+    (void)d; (void)stream; (void)cid; (void)info; (void)secBuf;
     BlueDevice* dev = findDevice(obj);
     if (!dev) return kAudioHardwareBadObjectError;
 
     Float32* buf = (Float32*)mainBuf;
-    BlueRing* r = dev->ring;
-    UInt64 nowFrames = (UInt64)((Float64)mach_absolute_time() / gHostTicksPerFrame);
-    UInt32 idx = (UInt32)(nowFrames % kRingFrames);
-
     if (op == kAudioServerPlugInIOOperationWriteMix && !dev->isInput) {
-        UInt32 first = (idx + frames <= kRingFrames) ? frames : (kRingFrames - idx);
-        memcpy(&r->ring[idx * kNumChannels], buf, first * kNumChannels * sizeof(Float32));
-        if (first < frames) {
-            memcpy(&r->ring[0], &buf[first * kNumChannels], (frames - first) * kNumChannels * sizeof(Float32));
-        }
-        r->lastWriteEnd = nowFrames + frames;
+        blue_fifo_write(dev->ring, buf, frames);
     } else if (op == kAudioServerPlugInIOOperationReadInput && dev->isInput) {
-        // Zero-fill if no recent writer (prevents stale ring-buffer replay)
-        if (r->lastWriteEnd == 0 || nowFrames > r->lastWriteEnd + (kRingFrames / 4)) {
-            memset(buf, 0, frames * kNumChannels * sizeof(Float32));
-        } else {
-            // Read slightly behind writer so frames are already committed
-            UInt64 readFrame = (nowFrames >= frames) ? (nowFrames - frames) : 0;
-            UInt32 ridx = (UInt32)(readFrame % kRingFrames);
-            UInt32 first = (ridx + frames <= kRingFrames) ? frames : (kRingFrames - ridx);
-            memcpy(buf, &r->ring[ridx * kNumChannels], first * kNumChannels * sizeof(Float32));
-            if (first < frames) {
-                memcpy(&buf[first * kNumChannels], &r->ring[0], (frames - first) * kNumChannels * sizeof(Float32));
-            }
-        }
+        blue_fifo_read(dev->ring, buf, frames);
     }
     return noErr;
 }
