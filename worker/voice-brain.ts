@@ -3,8 +3,8 @@
  *
  * Single HTTP hop from `air` (`blue voice loop`):
  *   POST /voice (audio/wav, 16kHz mono)
- *     1. STT: @cf/deepgram/nova-3
- *     2. LLM: @cf/meta/llama-3.3-70b-instruct-fp8-fast (terse, natural spoken voice replies)
+ *     1. STT: @cf/deepgram/nova-3 (or ?stt=whisper for @cf/openai/whisper-large-v3-turbo)
+ *     2. LLM: @cf/meta/llama-3.1-8b-instruct-fast (or ?llm=70b for llama-3.3-70b-instruct-fp8-fast)
  *     3. TTS: @cf/deepgram/aura-2-en (returns raw audio/mpeg directly)
  *
  * Headers returned:
@@ -27,12 +27,11 @@ interface Turn {
   content: string;
 }
 
-// Per-isolate warm conversation history keyed by sessionId or callId (fast path)
 const histories = new Map<string, Turn[]>();
 
 const DEFAULT_SYSTEM = [
   'You are Blue, Jordan’s personal voice operator on a live FaceTime Audio call.',
-  'Be warm, sharp, direct, and concise. Answer in 1 to 2 short spoken sentences unless Jordan asks for detail.',
+  'Be warm, sharp, direct, and concise. Answer in 1 short spoken sentence unless Jordan asks for detail.',
   'Never read markdown, bullet points, or code blocks out loud.',
 ].join(' ');
 
@@ -44,7 +43,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/health') {
-      return Response.json({ ok: true, service: 'blue-voice-brain', models: { stt: 'nova-3', llm: 'llama-3.3-70b-fp8-fast', tts: 'aura-2-en' } });
+      return Response.json({
+        ok: true,
+        service: 'blue-voice-brain',
+        models: { stt: 'nova-3', llm: 'llama-3.1-8b-instruct-fast', tts: 'aura-2-en' },
+      });
     }
     if (url.pathname !== '/voice' || request.method !== 'POST') {
       return new Response('Not Found', { status: 404 });
@@ -66,28 +69,35 @@ export default {
       return Response.json({ error: 'empty audio' }, { status: 400 });
     }
 
-    // 1. Speech-to-Text (@cf/deepgram/nova-3)
+    // 1. Speech-to-Text
     const tStt = performance.now();
-    const sttRes = (await env.AI.run('@cf/deepgram/nova-3', {
-      audio: {
-        body: new ReadableStream({
-          start(c) {
-            c.enqueue(audioBytes);
-            c.close();
-          },
-        }),
-        contentType: request.headers.get('content-type') || 'audio/wav',
-      },
-      detect_language: false,
-      smart_format: true,
-    })) as { results?: { channels?: { alternatives?: { transcript?: string }[] }[] }; text?: string };
+    const sttMode = url.searchParams.get('stt') ?? 'nova3';
+    let transcript = '';
+    if (sttMode === 'whisper') {
+      const b64 = btoa(String.fromCharCode(...audioBytes));
+      const res = (await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: b64 })) as { text?: string };
+      transcript = (res?.text ?? '').trim();
+    } else {
+      const sttRes = (await env.AI.run('@cf/deepgram/nova-3', {
+        audio: {
+          body: new ReadableStream({
+            start(c) {
+              c.enqueue(audioBytes);
+              c.close();
+            },
+          }),
+          contentType: request.headers.get('content-type') || 'audio/wav',
+        },
+        detect_language: false,
+        smart_format: true,
+      })) as { results?: { channels?: { alternatives?: { transcript?: string }[] }[] }; text?: string };
+      transcript = (
+        sttRes?.results?.channels?.[0]?.alternatives?.[0]?.transcript ??
+        sttRes?.text ??
+        ''
+      ).trim();
+    }
     const sttMs = Math.round(performance.now() - tStt);
-
-    const transcript = (
-      sttRes?.results?.channels?.[0]?.alternatives?.[0]?.transcript ??
-      sttRes?.text ??
-      ''
-    ).trim();
 
     if (!transcript) {
       return new Response(null, {
@@ -96,15 +106,20 @@ export default {
       });
     }
 
-    // 2. Fast LLM turn (@cf/meta/llama-3.3-70b-instruct-fp8-fast)
+    // 2. Fast LLM turn
     const tLlm = performance.now();
     const history = histories.get(sessionKey) ?? [];
     history.push({ role: 'user', content: transcript });
-    const recent = history.slice(-12);
+    const recent = history.slice(-10);
 
-    const llmRes = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+    const llmModel =
+      url.searchParams.get('llm') === '70b'
+        ? '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+        : '@cf/meta/llama-3.1-8b-instruct-fast';
+
+    const llmRes = (await env.AI.run(llmModel, {
       messages: [{ role: 'system', content: env.BLUE_SYSTEM_PROMPT || DEFAULT_SYSTEM }, ...recent],
-      max_tokens: 120,
+      max_tokens: 64,
       temperature: 0.4,
     })) as { response?: string; choices?: { message?: { content?: string } }[] };
     const llmMs = Math.round(performance.now() - tLlm);

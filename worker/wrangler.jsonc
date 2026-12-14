@@ -3,6 +3,9 @@
   "name": "blue-voice-brain",
   "main": "voice-brain.ts",
   "compatibility_date": "2026-01-01",
+  "routes": [
+    { "pattern": "blue-voice.customer0.dev", "custom_domain": true }
+  ],
   "ai": {
     "binding": "AI"
   }
