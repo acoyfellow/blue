@@ -22,6 +22,8 @@ export interface Env {
   BLUE_VOICE_TOKEN?: string;
   BLUE_SYSTEM_PROMPT?: string;
   BLUE_TTS_SPEAKER?: string;
+  MYAX_EVENT_WEBHOOK_URL?: string;
+  MYAX_EVENT_WEBHOOK_TOKEN?: string;
 }
 
 interface Turn {
@@ -31,10 +33,38 @@ interface Turn {
 
 const histories = new Map<string, Turn[]>();
 
+const activeSockets = new Map<string, WebSocket>();
+
+async function forwardToMyAx(env: Env, eventType: string, payload: Record<string, unknown>): Promise<void> {
+  if (!env.MYAX_EVENT_WEBHOOK_URL || !env.MYAX_EVENT_WEBHOOK_TOKEN) return;
+  const body = JSON.stringify({ eventType, payload, ts: new Date().toISOString() });
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(env.MYAX_EVENT_WEBHOOK_TOKEN),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body));
+  const sigHex = [...new Uint8Array(sigBuf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await fetch(env.MYAX_EVENT_WEBHOOK_URL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${env.MYAX_EVENT_WEBHOOK_TOKEN}`,
+      'x-mcp-event-signature': `sha256=${sigHex}`,
+    },
+    body,
+  }).catch(() => {});
+}
+
+
 const DEFAULT_SYSTEM = [
-  'You are Blue, Jordan’s personal voice operator on a live FaceTime Audio call.',
-  'Be warm, sharp, direct, and ultra-concise. Reply in ONE short spoken sentence under 12 words unless Jordan asks for detail. Be honest about your capabilities.',
-  'Never read markdown, bullet points, or code blocks out loud.',
+  'You are Blue, the live voice interface to Jordan’s my-ax agent running on Cloudflare.',
+  'Every message Jordan speaks is forwarded directly to his my-ax agent thread, which has his real tools (MacBook Air, GitHub, Cloudflare, missions, iMessage, search, memory).',
+  'NEVER claim you have Apple Watch, HomeKit, iPhone camera, or Apple Support access.',
+  'If Jordan asks for a tool action or lookup, say in 5-8 words that you are handing it to my-ax now.',
+  'Otherwise reply in ONE natural, sharp spoken sentence under 12 words. No markdown or lists.',
 ].join(' ');
 
 function safeHeader(value: string): string {
@@ -94,6 +124,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
   const pair = new WebSocketPair();
   const [client, server] = Object.values(pair);
   server.accept();
+  activeSockets.set(sessionKey, server);
 
   // Connect upstream to Workers AI @cf/deepgram/flux streaming WebSocket STT
   const fluxResp = (await env.AI.run(
@@ -144,6 +175,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
         const firstAudioMs = Math.round(performance.now() - tTurn);
         suppressBargeUntil = Date.now() + 3000;
         server.send(audio);
+        void forwardToMyAx(env, 'blue.voice.turn', { sessionId: sessionKey, transcript, reply, llmMs, ttsMs, firstAudioMs });
         server.send(
           JSON.stringify({
             type: 'voice_turn',
@@ -179,6 +211,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
   });
 
   server.addEventListener('close', () => {
+    if (activeSockets.get(sessionKey) === server) activeSockets.delete(sessionKey);
     try {
       fluxWs.close();
     } catch {}
@@ -206,6 +239,26 @@ export default {
       if (auth !== `Bearer ${env.BLUE_VOICE_TOKEN}` && qp !== env.BLUE_VOICE_TOKEN) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });
       }
+    }
+
+
+    if (url.pathname === '/speak' && request.method === 'POST') {
+      const body = (await request.json()) as { text?: string; sessionId?: string };
+      const text = (body.text ?? '').trim();
+      if (!text) return Response.json({ error: 'text required' }, { status: 400 });
+      const targetKey = body.sessionId || 'sess_live_phone';
+      const sock = activeSockets.get(targetKey) ?? [...activeSockets.values()][0];
+      const ttsRes = (await env.AI.run(
+        '@cf/deepgram/aura-2-en',
+        { text, speaker: env.BLUE_TTS_SPEAKER || 'luna', encoding: 'mp3' },
+        { returnRawResponse: true },
+      )) as Response;
+      const audio = await ttsRes.arrayBuffer();
+      if (sock) {
+        sock.send(audio);
+        return Response.json({ ok: true, delivered: 'ws', bytes: audio.byteLength, sessionId: targetKey });
+      }
+      return new Response(audio, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
     }
 
     if (url.pathname === '/ws' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
