@@ -1,0 +1,26 @@
+{
+  "name": "blue",
+  "version": "0.1.0",
+  "description": "Zero-dependency, security-first iMessage & SMS bridge for macOS. Read chat.db, send via argv-safe AppleScript, enforce allowlists and OTP redaction.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./db": "./src/db.ts",
+    "./send": "./src/send.ts",
+    "./policy": "./src/policy.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "bin": {
+    "blue": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "doctor": "bun src/cli.ts doctor"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ]
+}
