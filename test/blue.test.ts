@@ -196,3 +196,28 @@ describe('blue multi-agent & 3-way group chats', () => {
     expect(plist).toContain('+12152601407,imac@icloud.com');
   });
 });
+
+import { createBrainFromEnv } from '../src/index.ts';
+
+describe('blue pluggable brain hook', () => {
+  const sample = {
+    rowId: 1,
+    guid: 'g1',
+    text: 'hello',
+    isFromMe: false,
+    handle: '+12152601407',
+    chatIdentifier: '+12152601407',
+    service: 'iMessage',
+    timestamp: '2026-12-14T12:00:00.000Z',
+  };
+
+  test('defaults to echo brain when no env hook is set', async () => {
+    const brain = createBrainFromEnv('air', {});
+    expect(await brain(sample)).toBe('[air] heard: hello');
+  });
+
+  test('supports BLUE_BRAIN_CMD stdin/stdout hook', async () => {
+    const brain = createBrainFromEnv('air', { BLUE_BRAIN_CMD: 'cat | sed "s/.*/custom-reply/"' });
+    expect(await brain(sample)).toBe('custom-reply');
+  });
+});

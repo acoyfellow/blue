@@ -168,3 +168,56 @@ export function renderLaunchdPlist(opts: {
 </plist>
 `;
 }
+
+/**
+ * Brain-agnostic hook so any external brain (HTTP webhook or local CLI command)
+ * can be plugged in via env vars without coupling `blue` to a specific LLM host.
+ *
+ * - BLUE_BRAIN_URL: POST JSON { agent, from, chatIdentifier, isGroup, text, timestamp }
+ *                   expecting JSON { reply: string | null }.
+ * - BLUE_BRAIN_CMD: spawns a command, writes message JSON to stdin, reads reply from stdout.
+ * - Default: echo brain (`[<name>] heard: <text>`).
+ */
+export function createBrainFromEnv(agentName: string, env: Record<string, string | undefined> = process.env): BrainFn {
+  const url = env.BLUE_BRAIN_URL?.trim();
+  if (url) {
+    return async (msg) => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(env.BLUE_BRAIN_TOKEN ? { authorization: `Bearer ${env.BLUE_BRAIN_TOKEN}` } : {}),
+        },
+        body: JSON.stringify({
+          agent: agentName,
+          from: msg.handle,
+          chatIdentifier: msg.chatIdentifier,
+          isGroup: isGroupChat(msg.chatIdentifier),
+          text: msg.text,
+          timestamp: msg.timestamp,
+        }),
+      });
+      if (!res.ok) throw new Error(`BRAIN_HTTP_${res.status}`);
+      const data = (await res.json()) as { reply?: string | null };
+      return data.reply ?? null;
+    };
+  }
+
+  const cmd = env.BLUE_BRAIN_CMD?.trim();
+  if (cmd) {
+    return async (msg) => {
+      const proc = Bun.spawn(['/bin/sh', '-lc', cmd], {
+        stdin: 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      proc.stdin.write(JSON.stringify({ agent: agentName, ...msg }));
+      proc.stdin.end();
+      const out = await new Response(proc.stdout).text();
+      await proc.exited;
+      return out.trim() || null;
+    };
+  }
+
+  return (msg) => `[${agentName}] heard: ${msg.text}`;
+}

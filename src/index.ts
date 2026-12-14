@@ -1,6 +1,7 @@
 export {
   type AgentOptions,
   type BrainFn,
+  createBrainFromEnv,
   evaluateIncoming,
   isGroupChat,
   isMentioned,
@@ -28,3 +29,14 @@ export {
   redactOtp,
 } from './policy.ts';
 export { type MessageService, type SendReceipt, sendMessage } from './send.ts';
+
+export {
+  defaultIosHelperPath,
+  defaultVoiceHelperPath,
+  type FleetAdapter,
+  type FleetDeviceKind,
+  type FleetNodeStatus,
+  iosUsbAdapter,
+  placeVoiceCall,
+  speakToLoopback,
+} from './fleet.ts';

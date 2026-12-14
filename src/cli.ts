@@ -2,7 +2,8 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { renderLaunchdPlist, startAgent } from './agent.ts';
+import { createBrainFromEnv, renderLaunchdPlist, startAgent } from './agent.ts';
+import { iosUsbAdapter, placeVoiceCall, speakToLoopback } from './fleet.ts';
 import { DEFAULT_CHAT_DB, listChats, openChatDb, recentMessages, searchMessages } from './db.ts';
 import { runMcpServer } from './mcp.ts';
 import { type MessageService, sendMessage } from './send.ts';
@@ -120,7 +121,7 @@ async function main() {
       peers,
       maxAgentHops,
       policy: { allowlist, dryRun, auditLogPath: process.env.BLUE_AUDIT_LOG },
-      brain: (msg) => `[${name}] heard: ${msg.text}`,
+      brain: createBrainFromEnv(name),
       onReply: (msg, receipt) => console.error(`[blue:${name}] replied to ${msg.handle} -> ${receipt.detail}`),
       onSkip: (msg, reason) => console.error(`[blue:${name}] skipped row ${msg.rowId} (${reason})`),
     });
@@ -141,6 +142,44 @@ async function main() {
       }),
     );
     return;
+  }
+
+  if (cmd === 'fleet') {
+    const sub = args[1] ?? 'doctor';
+    const iphone = iosUsbAdapter({ udid: flagValue(args, '--udid') });
+    if (sub === 'doctor') {
+      console.log(JSON.stringify(await iphone.doctor(), null, 2));
+      return;
+    }
+    if (sub === 'observe') {
+      console.log(JSON.stringify(await iphone.observe?.(), null, 2));
+      return;
+    }
+    if (sub === 'launch' && args[2]) {
+      console.log(JSON.stringify(await iphone.act?.('launch', { bundle: args[2] }), null, 2));
+      return;
+    }
+    if (sub === 'screenshot') {
+      console.log(JSON.stringify(await iphone.act?.('screenshot', { out: flagValue(args, '--out') ?? '/tmp/hand-ios-screen.png' }), null, 2));
+      return;
+    }
+    console.error('Usage: blue fleet <doctor|observe|screenshot|launch <bundle>>');
+    process.exit(2);
+  }
+
+  if (cmd === 'voice') {
+    const sub = args[1] ?? 'status';
+    if (sub === 'call' && args[2]) {
+      const owners = splitEnvList(flagValue(args, '--owners') ?? process.env.BLUE_OWNERS ?? process.env.BLUE_ALLOW);
+      console.log(JSON.stringify(await placeVoiceCall(args[2], { owners, auditLogPath: process.env.BLUE_VOICE_AUDIT }), null, 2));
+      return;
+    }
+    if (sub === 'speak' && args[2]) {
+      console.log(JSON.stringify(await speakToLoopback(args[2], { device: flagValue(args, '--device') }), null, 2));
+      return;
+    }
+    console.error('Usage: blue voice <call <handle> | speak <text>>');
+    process.exit(2);
   }
 
   if (cmd === 'mcp') {
