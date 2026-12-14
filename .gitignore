@@ -6,3 +6,4 @@ native/blue-audio/BlueAudio.driver/
 deploy/
 native/blue-audio-play
 native/blue-voice-tap
+native/BlueAudioBridge.app
