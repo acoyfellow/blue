@@ -162,10 +162,14 @@ static BlueClient gClients[64];
 static pthread_mutex_t gClientLock = PTHREAD_MUTEX_INITIALIZER;
 
 static int isFaceTimeBundle(CFStringRef bundleID) {
-    if (!bundleID) return 0;
+    /* Return 1 (route to Blue Tap) for FaceTime/VPAU/avconferenced; return 0 (route to Blue Mic) for Chrome/agent players */
+    if (!bundleID) return 1; /* VPAUAggregateAudioDevice often has NULL bundleID */
     char buf[128];
-    if (!CFStringGetCString(bundleID, buf, sizeof(buf), kCFStringEncodingUTF8)) return 0;
-    return (strstr(buf, "avconferenced") != NULL || strstr(buf, "FaceTime") != NULL || strstr(buf, "Telephony") != NULL) ? 1 : 0;
+    if (!CFStringGetCString(bundleID, buf, sizeof(buf), kCFStringEncodingUTF8)) return 1;
+    if (strstr(buf, "Chrome") != NULL || strstr(buf, "chrome") != NULL || strstr(buf, "BlueAudioBridge") != NULL || strstr(buf, "blue-audio-play") != NULL) {
+        return 0; /* Agent audio -> Blue Mic -> FaceTime */
+    }
+    return 1; /* FaceTime / VPAU / avconferenced -> Blue Tap -> Chrome my-ax */
 }
 
 static void registerClient(UInt32 cid, int isFT) {
