@@ -152,11 +152,61 @@ static OSStatus BA_CreateDevice(AudioServerPlugInDriverRef d, CFDictionaryRef de
 static OSStatus BA_DestroyDevice(AudioServerPlugInDriverRef d, AudioObjectID id) {
     (void)d; (void)id; return kAudioHardwareUnsupportedOperationError;
 }
+
+typedef struct {
+    UInt32 clientID;
+    int    isFaceTime;
+} BlueClient;
+
+static BlueClient gClients[64];
+static pthread_mutex_t gClientLock = PTHREAD_MUTEX_INITIALIZER;
+
+static int isFaceTimeBundle(CFStringRef bundleID) {
+    if (!bundleID) return 0;
+    char buf[128];
+    if (!CFStringGetCString(bundleID, buf, sizeof(buf), kCFStringEncodingUTF8)) return 0;
+    return (strstr(buf, "avconferenced") != NULL || strstr(buf, "FaceTime") != NULL || strstr(buf, "Telephony") != NULL) ? 1 : 0;
+}
+
+static void registerClient(UInt32 cid, int isFT) {
+    pthread_mutex_lock(&gClientLock);
+    for (int i = 0; i < 64; i++) {
+        if (gClients[i].clientID == cid || gClients[i].clientID == 0) {
+            gClients[i].clientID = cid;
+            gClients[i].isFaceTime = isFT;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&gClientLock);
+}
+
+static void unregisterClient(UInt32 cid) {
+    pthread_mutex_lock(&gClientLock);
+    for (int i = 0; i < 64; i++) {
+        if (gClients[i].clientID == cid) {
+            gClients[i].clientID = 0;
+            gClients[i].isFaceTime = 0;
+        }
+    }
+    pthread_mutex_unlock(&gClientLock);
+}
+
+static int clientIsFaceTime(UInt32 cid) {
+    for (int i = 0; i < 64; i++) {
+        if (gClients[i].clientID == cid) return gClients[i].isFaceTime;
+    }
+    return 0;
+}
+
 static OSStatus BA_AddDeviceClient(AudioServerPlugInDriverRef d, AudioObjectID id, const AudioServerPlugInClientInfo* ci) {
-    (void)d; (void)id; (void)ci; return noErr;
+    (void)d; (void)id;
+    if (ci) registerClient(ci->mClientID, isFaceTimeBundle(ci->mBundleID));
+    return noErr;
 }
 static OSStatus BA_RemoveDeviceClient(AudioServerPlugInDriverRef d, AudioObjectID id, const AudioServerPlugInClientInfo* ci) {
-    (void)d; (void)id; (void)ci; return noErr;
+    (void)d; (void)id;
+    if (ci) unregisterClient(ci->mClientID);
+    return noErr;
 }
 static OSStatus BA_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef d, AudioObjectID id, UInt64 a, void* info) {
     (void)d; (void)id; (void)a; (void)info; return noErr;
@@ -487,13 +537,15 @@ static OSStatus BA_BeginIOOperation(AudioServerPlugInDriverRef d, AudioObjectID 
 }
 
 static OSStatus BA_DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID obj, AudioObjectID stream, UInt32 cid, UInt32 op, UInt32 frames, const AudioServerPlugInIOCycleInfo* info, void* mainBuf, void* secBuf) {
-    (void)d; (void)stream; (void)cid; (void)info; (void)secBuf;
+    (void)d; (void)stream; (void)info; (void)secBuf;
     BlueDevice* dev = findDevice(obj);
     if (!dev) return kAudioHardwareBadObjectError;
 
     Float32* buf = (Float32*)mainBuf;
     if (op == kAudioServerPlugInIOOperationWriteMix && !dev->isInput) {
-        blue_fifo_write(dev->ring, buf, frames);
+        /* Smart cross-route on Blue Out: FaceTime/avconferenced -> gRingHear (Blue Tap), Chrome/other -> gRingSpeak (Blue Mic)! */
+        BlueRing* target = (obj == kDevOut && clientIsFaceTime(cid)) ? &gRingHear : dev->ring;
+        blue_fifo_write(target, buf, frames);
     } else if (op == kAudioServerPlugInIOOperationReadInput && dev->isInput) {
         blue_fifo_read(dev->ring, buf, frames);
     }
