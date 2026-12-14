@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>English</string>
+  <key>CFBundleExecutable</key>
+  <string>BlueAudio</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.acoyfellow.blue.audio</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>BlueAudio</string>
+  <key>CFBundlePackageType</key>
+  <string>BNDL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFPlugInFactories</key>
+  <dict>
+    <key>8A1B4C2D-7E3F-4A5B-9C6D-1E2F3A4B5C6D</key>
+    <string>BlueAudio_Create</string>
+  </dict>
+  <key>CFPlugInTypes</key>
+  <dict>
+    <key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key>
+    <array>
+      <string>8A1B4C2D-7E3F-4A5B-9C6D-1E2F3A4B5C6D</string>
+    </array>
+  </dict>
+  <key>AudioServerPlugIn_MachServices</key>
+  <array/>
+</dict>
+</plist>

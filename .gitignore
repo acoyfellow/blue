@@ -1,3 +1,6 @@
 node_modules/
 *.jsonl
 .DS_Store
+native/blue-voice-ax
+native/blue-audio/BlueAudio.driver/
+deploy/
