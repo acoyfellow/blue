@@ -164,6 +164,8 @@ export async function runVoiceLoop(opts: VoiceLoopOptions = {}): Promise<void> {
   });
 
   let activePlay: ChildProcess | null = null;
+  let ignoreUntil = 0;
+  let busy = false;
   const playAudio = (filePath: string) =>
     new Promise<void>((resolve) => {
       if (activePlay) {
@@ -172,14 +174,13 @@ export async function runVoiceLoop(opts: VoiceLoopOptions = {}): Promise<void> {
       }
       const p = spawn(playBin, [device, filePath], { stdio: 'ignore' });
       activePlay = p;
-      p.on('close', () => {
+      const done = () => {
         if (activePlay === p) activePlay = null;
+        ignoreUntil = Date.now() + 350;
         resolve();
-      });
-      p.on('error', () => {
-        if (activePlay === p) activePlay = null;
-        resolve();
-      });
+      };
+      p.on('close', done);
+      p.on('error', done);
     });
 
   const rl = createInterface({ input: tap.stdout, crlfDelay: Number.POSITIVE_INFINITY });
@@ -195,17 +196,15 @@ export async function runVoiceLoop(opts: VoiceLoopOptions = {}): Promise<void> {
       console.error(`[blue:voice-loop] listening (${line})`);
       continue;
     }
-    if (ev.event === 'speech_start' && activePlay) {
-      // Instant barge-in: stop speaking as soon as the user talks
-      activePlay.kill('SIGTERM');
-      activePlay = null;
-      console.error('[blue:voice-loop] barge-in: stopped playback');
-      continue;
-    }
     if (ev.event === 'utterance' && ev.path) {
+      if (activePlay || busy || Date.now() < ignoreUntil) continue;
+      busy = true;
       processVoiceUtterance(ev.path, ev.durationMs ?? 0, { ...opts, device, playBin, playAudio })
         .then((r) => console.log(JSON.stringify(r)))
-        .catch((err) => console.error(`[blue:voice-loop] error: ${(err as Error).message}`));
+        .catch((err) => console.error(`[blue:voice-loop] error: ${(err as Error).message}`))
+        .finally(() => {
+          busy = false;
+        });
     }
   }
 }
