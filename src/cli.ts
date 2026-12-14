@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createBrainFromEnv, renderLaunchdPlist, startAgent } from './agent.ts';
 import { iosUsbAdapter, placeVoiceCall, speakToLoopback } from './fleet.ts';
+import { runVoiceLoop } from './voice-loop.ts';
 import { DEFAULT_CHAT_DB, listChats, openChatDb, recentMessages, searchMessages } from './db.ts';
 import { runMcpServer, startMcpHttpServer } from './mcp.ts';
 import { type MessageService, sendMessage } from './send.ts';
@@ -178,7 +179,17 @@ async function main() {
       console.log(JSON.stringify(await speakToLoopback(args[2], { device: flagValue(args, '--device') }), null, 2));
       return;
     }
-    console.error('Usage: blue voice <call <handle> | speak <text>>');
+    if (sub === 'loop') {
+      await runVoiceLoop({
+        voiceUrl: flagValue(args, '--url') ?? process.env.BLUE_VOICE_URL,
+        voiceToken: process.env.BLUE_VOICE_TOKEN,
+        parrot: args.includes('--parrot'),
+        device: flagValue(args, '--device') ?? process.env.BLUE_AUDIO_DEVICE,
+        auditLogPath: process.env.BLUE_VOICE_AUDIT,
+      });
+      return;
+    }
+    console.error('Usage: blue voice <call <handle> | speak <text> | loop [--url <url>] [--parrot]>');
     process.exit(2);
   }
 

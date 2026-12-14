@@ -57,3 +57,4 @@ export {
   resolveIncomingTextRoute,
   saveSessionState,
 } from './routing.ts';
+export { processVoiceUtterance, runVoiceLoop, type VoiceLoopOptions, type VoiceTurnReceipt } from './voice-loop.ts';
