@@ -40,3 +40,11 @@ export {
   placeVoiceCall,
   speakToLoopback,
 } from './fleet.ts';
+export {
+  BLUE_MCP_TOOLS,
+  createMcpContext,
+  handleMcpRequest,
+  runMcpServer,
+  startMcpHttpServer,
+} from './mcp.ts';
+export { BLUE_MCP_APPS, getMcpApp } from './mcp-apps.ts';

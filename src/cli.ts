@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { createBrainFromEnv, renderLaunchdPlist, startAgent } from './agent.ts';
 import { iosUsbAdapter, placeVoiceCall, speakToLoopback } from './fleet.ts';
 import { DEFAULT_CHAT_DB, listChats, openChatDb, recentMessages, searchMessages } from './db.ts';
-import { runMcpServer } from './mcp.ts';
+import { runMcpServer, startMcpHttpServer } from './mcp.ts';
 import { type MessageService, sendMessage } from './send.ts';
 
 function flagValue(args: string[], name: string): string | undefined {
@@ -183,6 +183,13 @@ async function main() {
   }
 
   if (cmd === 'mcp') {
+    if (args.includes('--http')) {
+      const port = Number(flagValue(args, '--port') ?? process.env.BLUE_MCP_PORT ?? '8787');
+      const host = flagValue(args, '--host') ?? process.env.BLUE_MCP_HOST ?? '127.0.0.1';
+      const srv = startMcpHttpServer({ port, host, ctx: { dbPath } });
+      console.error(`[blue:mcp] Streamable HTTP listening on http://${srv.hostname}:${srv.port}/mcp`);
+      return;
+    }
     await runMcpServer({ dbPath });
     return;
   }
