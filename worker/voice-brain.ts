@@ -33,7 +33,7 @@ const histories = new Map<string, Turn[]>();
 
 const DEFAULT_SYSTEM = [
   'You are Blue, Jordan’s personal voice operator on a live FaceTime Audio call.',
-  'Be warm, sharp, direct, and concise. Answer in 1 short spoken sentence unless Jordan asks for detail.',
+  'Be warm, sharp, direct, and ultra-concise. Reply in ONE short spoken sentence under 12 words unless Jordan asks for detail. Be honest about your capabilities.',
   'Never read markdown, bullet points, or code blocks out loud.',
 ].join(' ');
 
@@ -54,7 +54,7 @@ async function runLlmAndTts(
 
   const llmRes = (await env.AI.run(llmModel, {
     messages: [{ role: 'system', content: env.BLUE_SYSTEM_PROMPT || DEFAULT_SYSTEM }, ...recent],
-    max_tokens: 64,
+    max_tokens: 36,
     temperature: 0.4,
   })) as { response?: string; choices?: { message?: { content?: string } }[] };
   const llmMs = Math.round(performance.now() - tLlm);
@@ -101,8 +101,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
     {
       encoding: 'linear16',
       sample_rate: '16000',
-      eot_threshold: '0.7',
-      eager_eot_threshold: '0.5',
+      eot_threshold: '0.8',
     },
     { websocket: true },
   )) as Response & { webSocket?: WebSocket };
@@ -116,7 +115,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
   fluxWs.accept();
 
   let inFlight = false;
-  let lastTurnTranscript = '';
+  let suppressBargeUntil = 0;
 
   fluxWs.addEventListener('message', async (ev) => {
     if (typeof ev.data !== 'string') return;
@@ -129,7 +128,9 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
 
     const kind = msg.event ?? msg.type ?? '';
     if (kind === 'StartOfTurn') {
-      server.send(JSON.stringify({ type: 'barge_in' }));
+      if (!inFlight && Date.now() > suppressBargeUntil) {
+        server.send(JSON.stringify({ type: 'barge_in' }));
+      }
       return;
     }
 
@@ -141,6 +142,7 @@ async function handleVoiceWebSocket(request: Request, env: Env): Promise<Respons
       try {
         const { reply, llmMs, ttsMs, audio } = await runLlmAndTts(env, sessionKey, transcript);
         const firstAudioMs = Math.round(performance.now() - tTurn);
+        suppressBargeUntil = Date.now() + 3000;
         server.send(audio);
         server.send(
           JSON.stringify({
