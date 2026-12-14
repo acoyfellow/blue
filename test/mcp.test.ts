@@ -46,7 +46,7 @@ describe('blue MCP server + MCP Apps + Streamable HTTP', () => {
 
     const toolsRes = await handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ctx);
     const tools = (toolsRes?.result as { tools: typeof BLUE_MCP_TOOLS }).tools;
-    expect(tools.length).toBe(14);
+    expect(tools.length).toBe(15);
     expect(tools.some((t) => t.name === 'blue_voice_call')).toBe(true);
     expect(tools.some((t) => t.name === 'blue_iphone_snapshot')).toBe(true);
 
@@ -74,7 +74,7 @@ describe('blue MCP server + MCP Apps + Streamable HTTP', () => {
       const base = `http://127.0.0.1:${srv.port}`;
 
       const health = await fetch(`${base}/health`).then((r) => r.json());
-      expect(health).toMatchObject({ ok: true, server: 'blue', tools: 14, apps: 4 });
+      expect(health).toMatchObject({ ok: true, server: 'blue', tools: 15, apps: 4 });
 
       const unauth = await fetch(`${base}/mcp`, {
         method: 'POST',

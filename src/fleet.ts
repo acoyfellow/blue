@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -99,19 +99,30 @@ export async function speakToLoopback(text: string, opts: { device?: string; voi
   return { ok: true, device };
 }
 
-export async function placeVoiceCall(target: string, opts: { owners: readonly string[]; bin?: string; auditLogPath?: string }): Promise<Record<string, unknown>> {
+export async function placeVoiceCall(target: string, opts: { owners: readonly string[]; sessionId?: string; bin?: string; auditLogPath?: string; activeCallPath?: string }): Promise<Record<string, unknown>> {
   const bin = opts.bin ?? defaultVoiceHelperPath();
   if (!existsSync(bin)) {
     throw new Error(`VOICE_HELPER_MISSING: compile ${bin} with swiftc first`);
   }
-  const { stdout } = await run(bin, ['call', target], {
+  const argv = ['call', target, ...(opts.sessionId ? ['--session', opts.sessionId] : [])];
+  const { stdout } = await run(bin, argv, {
     env: {
       ...process.env,
       BLUE_OWNERS: opts.owners.join(','),
       ...(opts.auditLogPath ? { BLUE_VOICE_AUDIT: opts.auditLogPath } : {}),
+      ...(opts.activeCallPath ? { BLUE_ACTIVE_CALL: opts.activeCallPath } : {}),
     },
     timeout: 15_000,
   });
   const lines = stdout.trim().split('\n').filter(Boolean);
   return JSON.parse(lines[lines.length - 1] ?? '{"ok":true}') as Record<string, unknown>;
+}
+
+export function readActiveCall(path = process.env.BLUE_ACTIVE_CALL ?? join(homedir(), '.config', 'blue', 'active-call.json')): Record<string, unknown> | null {
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }

@@ -1,3 +1,4 @@
+import { recordTextSessionActivity, resolveIncomingTextRoute } from './routing.ts';
 import { type BlueMessage, watchMessages } from './db.ts';
 import { type BluePolicy, isAllowedRecipient, normalizeHandle } from './policy.ts';
 import { type SendReceipt, sendMessage } from './send.ts';
@@ -182,6 +183,7 @@ export function createBrainFromEnv(agentName: string, env: Record<string, string
   const url = env.BLUE_BRAIN_URL?.trim();
   if (url) {
     return async (msg) => {
+      const route = resolveIncomingTextRoute(msg.handle, msg.text, { path: env.BLUE_SESSION_STATE });
       const res = await fetch(url, {
         method: 'POST',
         headers: {
@@ -193,12 +195,15 @@ export function createBrainFromEnv(agentName: string, env: Record<string, string
           from: msg.handle,
           chatIdentifier: msg.chatIdentifier,
           isGroup: isGroupChat(msg.chatIdentifier),
-          text: msg.text,
+          text: route.cleanedText,
+          sessionId: route.sessionId,
+          sessionReason: route.reason,
           timestamp: msg.timestamp,
         }),
       });
       if (!res.ok) throw new Error(`BRAIN_HTTP_${res.status}`);
-      const data = (await res.json()) as { reply?: string | null };
+      const data = (await res.json()) as { reply?: string | null; sessionId?: string | null };
+      recordTextSessionActivity(msg.handle, data.sessionId ?? route.sessionId, { path: env.BLUE_SESSION_STATE });
       return data.reply ?? null;
     };
   }

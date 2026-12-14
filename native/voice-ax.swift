@@ -79,7 +79,21 @@ func logJson(_ dict: [String: Any], auditPath: String?) {
     }
 }
 
-func cmdCall(_ target: String, owners: Set<String>, auditPath: String?) {
+
+let activeCallPath = ProcessInfo.processInfo.environment["BLUE_ACTIVE_CALL"]
+    ?? (NSHomeDirectory() + "/.config/blue/active-call.json")
+
+func writeActiveCall(_ dict: [String: Any]) {
+    var obj = dict
+    obj["updatedAt"] = ISO8601DateFormatter().string(from: Date())
+    if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted]) {
+        let dir = (activeCallPath as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? data.write(to: URL(fileURLWithPath: activeCallPath))
+    }
+}
+
+func cmdCall(_ target: String, sessionId: String?, owners: Set<String>, auditPath: String?) {
     let norm = normalizeHandle(target)
     guard owners.contains(norm) else {
         logJson(["event": "call_denied", "target": target, "normalized": norm], auditPath: auditPath)
@@ -88,7 +102,15 @@ func cmdCall(_ target: String, owners: Set<String>, auditPath: String?) {
     let encoded = target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? target
     guard let url = URL(string: "facetime-audio://\(encoded)") else { exit(1) }
     NSWorkspace.shared.open(url)
-    logJson(["event": "outbound_open", "target": norm], auditPath: auditPath)
+    let callId = "call_" + String(Int(Date().timeIntervalSince1970))
+    writeActiveCall([
+        "callId": callId,
+        "direction": "outbound",
+        "peer": norm,
+        "sessionId": sessionId ?? NSNull(),
+        "state": "ringing"
+    ])
+    logJson(["event": "outbound_open", "callId": callId, "target": norm, "sessionId": sessionId ?? ""], auditPath: auditPath)
 
     // macOS FaceTime may show a "Call" confirmation button — click it if it appears within 4s
     for _ in 0..<40 {
@@ -101,7 +123,14 @@ func cmdCall(_ target: String, owners: Set<String>, auditPath: String?) {
             for w in wins {
                 if let btn = findButton(w, names: ["Call", "FaceTime Audio"], depth: 0) {
                     AXUIElementPerformAction(btn, kAXPressAction as CFString)
-                    logJson(["event": "outbound_clicked_call", "target": norm], auditPath: auditPath)
+                    writeActiveCall([
+                        "callId": callId,
+                        "direction": "outbound",
+                        "peer": norm,
+                        "sessionId": sessionId ?? NSNull(),
+                        "state": "connected"
+                    ])
+                    logJson(["event": "outbound_clicked_call", "callId": callId, "target": norm, "sessionId": sessionId ?? ""], auditPath: auditPath)
                     return
                 }
             }
@@ -138,8 +167,12 @@ if owners.isEmpty {
 }
 
 if cmd == "call" {
-    guard args.count > 2 else { fputs("Usage: voice-ax call <handle>\n", stderr); exit(2) }
-    cmdCall(args[2], owners: owners, auditPath: auditPath)
+    guard args.count > 2 else { fputs("Usage: voice-ax call <handle> [--session <id>]\n", stderr); exit(2) }
+    var sessionId: String? = nil
+    if let idx = args.firstIndex(of: "--session"), idx + 1 < args.count {
+        sessionId = args[idx + 1]
+    }
+    cmdCall(args[2], sessionId: sessionId, owners: owners, auditPath: auditPath)
     exit(0)
 }
 
@@ -163,8 +196,18 @@ while true {
                         let err = AXUIElementPerformAction(answerBtn, kAXPressAction as CFString)
                         let ms = Int(Date().timeIntervalSince(t0) * 1000)
                         lastHandledAt = Date()
+                        let callId = "call_" + String(Int(Date().timeIntervalSince1970))
+                        writeActiveCall([
+                            "callId": callId,
+                            "direction": "inbound",
+                            "peer": normalizeHandle(caller),
+                            "sessionId": NSNull(),
+                            "callType": callType,
+                            "state": "connected"
+                        ])
                         logJson([
                             "event": "inbound_answered",
+                            "callId": callId,
                             "caller": normalizeHandle(caller),
                             "callType": callType,
                             "axError": err.rawValue,

@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { DEFAULT_CHAT_DB, listChats, recentMessages, searchMessages } from './db.ts';
-import { iosUsbAdapter, placeVoiceCall, speakToLoopback } from './fleet.ts';
+import { iosUsbAdapter, placeVoiceCall, readActiveCall, speakToLoopback } from './fleet.ts';
 import { BLUE_MCP_APPS, getMcpApp } from './mcp-apps.ts';
 import { normalizeHandle } from './policy.ts';
+import { bindTextSession, loadSessionState } from './routing.ts';
 import { type MessageService, sendMessage } from './send.ts';
 
 export interface JsonRpcRequest {
@@ -21,6 +22,8 @@ export interface McpContext {
   voiceAuditPath?: string;
   iosBin?: string;
   voiceBin?: string;
+  sessionStatePath?: string;
+  activeCallPath?: string;
 }
 
 export const BLUE_MCP_TOOLS = [
@@ -59,6 +62,7 @@ export const BLUE_MCP_TOOLS = [
         text: { type: 'string' },
         service: { type: 'string', enum: ['iMessage', 'SMS'] },
         dryRun: { type: 'boolean' },
+        sessionId: { type: 'string', description: 'Optional existing conversation id so the next reply routes back into this thread ("text me").' },
       },
       required: ['to', 'text'],
     },
@@ -73,6 +77,7 @@ export const BLUE_MCP_TOOLS = [
         to: { type: 'string' },
         question: { type: 'string' },
         timeoutSecs: { type: 'number', description: 'Max seconds to wait for a reply (default 60, max 300).' },
+        sessionId: { type: 'string', description: 'Optional existing conversation id to bind this exchange to.' },
       },
       required: ['to', 'question'],
     },
@@ -80,10 +85,13 @@ export const BLUE_MCP_TOOLS = [
   },
   {
     name: 'blue_voice_call',
-    description: 'Place an outbound FaceTime Audio call to an allowlisted owner via blue-voice-ax.',
+    description: 'Place an outbound FaceTime Audio call to an allowlisted owner, optionally bound to an existing conversation sessionId.',
     inputSchema: {
       type: 'object',
-      properties: { to: { type: 'string' } },
+      properties: {
+        to: { type: 'string' },
+        sessionId: { type: 'string', description: 'Optional existing conversation id to attach this call to.' },
+      },
       required: ['to'],
     },
     _meta: { ui: { resourceUri: 'ui://blue/voice' } },
@@ -137,6 +145,12 @@ export const BLUE_MCP_TOOLS = [
     description: 'Capture a PNG screenshot of the tethered USB iPhone via DVT.',
     inputSchema: { type: 'object', properties: { udid: { type: 'string' }, out: { type: 'string' } } },
     _meta: { ui: { resourceUri: 'ui://blue/iphone' } },
+  },
+  {
+    name: 'blue_session_state',
+    description: 'Inspect current iMessage text-session bindings and active FaceTime call session state.',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { resourceUri: 'ui://blue/audit' } },
   },
   {
     name: 'blue_audit_log',
@@ -255,22 +269,31 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpContext): Pr
           limit: typeof args.limit === 'number' ? args.limit : undefined,
         });
       } else if (name === 'blue_send') {
+        const to = String(args.to ?? '');
         data = await sendMessage({
-          to: String(args.to ?? ''),
+          to,
           text: String(args.text ?? ''),
           service: (args.service as MessageService | undefined) ?? 'iMessage',
           policy: { allowlist: ctx.allowlist, dryRun: Boolean(args.dryRun), auditLogPath: ctx.auditLogPath },
         });
+        if (typeof args.sessionId === 'string' && args.sessionId.trim()) {
+          bindTextSession(to, args.sessionId.trim(), { path: ctx.sessionStatePath });
+        }
       } else if (name === 'blue_ask') {
+        const to = String(args.to ?? '');
+        if (typeof args.sessionId === 'string' && args.sessionId.trim()) {
+          bindTextSession(to, args.sessionId.trim(), { path: ctx.sessionStatePath });
+        }
         data = await askAndWait(
           ctx,
-          String(args.to ?? ''),
+          to,
           String(args.question ?? ''),
           typeof args.timeoutSecs === 'number' ? args.timeoutSecs : 60,
         );
       } else if (name === 'blue_voice_call') {
         data = await placeVoiceCall(String(args.to ?? ''), {
           owners: ctx.owners.length ? ctx.owners : ctx.allowlist,
+          sessionId: typeof args.sessionId === 'string' ? args.sessionId : undefined,
           bin: ctx.voiceBin,
           auditLogPath: ctx.voiceAuditPath,
         });
@@ -280,7 +303,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpContext): Pr
           voice: typeof args.voice === 'string' ? args.voice : undefined,
         });
       } else if (name === 'blue_voice_log') {
-        data = { events: readJsonlTail(ctx.voiceAuditPath, typeof args.limit === 'number' ? args.limit : 20) };
+        data = { activeCall: readActiveCall(), events: readJsonlTail(ctx.voiceAuditPath, typeof args.limit === 'number' ? args.limit : 20) };
       } else if (name === 'blue_iphone_doctor') {
         data = await iphone.doctor();
       } else if (name === 'blue_iphone_apps') {
@@ -294,6 +317,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpContext): Pr
         data = await iphone.act?.('screenshot', {
           out: typeof args.out === 'string' ? args.out : '/tmp/hand-ios-screen.png',
         });
+      } else if (name === 'blue_session_state') {
+        data = { ...loadSessionState(ctx.sessionStatePath), activeCall: readActiveCall(ctx.activeCallPath) };
       } else if (name === 'blue_audit_log') {
         const limit = typeof args.limit === 'number' ? args.limit : 30;
         const msgEvents = readJsonlTail(ctx.auditLogPath, limit).map((e) => ({ channel: 'imessage', ...e }));
@@ -333,6 +358,8 @@ export function createMcpContext(overrides: Partial<McpContext> = {}): McpContex
     voiceAuditPath: overrides.voiceAuditPath ?? process.env.BLUE_VOICE_AUDIT,
     iosBin: overrides.iosBin ?? process.env.HAND_IOS_AX,
     voiceBin: overrides.voiceBin ?? process.env.BLUE_VOICE_AX,
+    sessionStatePath: overrides.sessionStatePath ?? process.env.BLUE_SESSION_STATE,
+    activeCallPath: overrides.activeCallPath ?? process.env.BLUE_ACTIVE_CALL,
   };
 }
 

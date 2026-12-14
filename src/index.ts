@@ -48,3 +48,12 @@ export {
   startMcpHttpServer,
 } from './mcp.ts';
 export { BLUE_MCP_APPS, getMcpApp } from './mcp-apps.ts';
+export {
+  bindTextSession,
+  DEFAULT_IDLE_WINDOW_MS,
+  DEFAULT_SESSION_STATE_PATH,
+  loadSessionState,
+  recordTextSessionActivity,
+  resolveIncomingTextRoute,
+  saveSessionState,
+} from './routing.ts';
