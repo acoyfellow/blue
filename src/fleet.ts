@@ -90,8 +90,19 @@ export function iosUsbAdapter(opts: { id?: string; udid?: string; bin?: string }
  * Speak text into the Blue Voice Loopback virtual mic (or default output)
  * using macOS native `say` (zero external TTS dependencies).
  */
-export async function speakToLoopback(text: string, opts: { device?: string; voice?: string } = {}): Promise<{ ok: boolean; device: string }> {
+export async function speakToLoopback(
+  text: string,
+  opts: { device?: string; voice?: string; playBin?: string } = {},
+): Promise<{ ok: boolean; device: string }> {
   const device = opts.device ?? process.env.BLUE_AUDIO_DEVICE ?? 'Blue Voice Loopback';
+  const playBin = opts.playBin ?? process.env.BLUE_AUDIO_PLAY ?? join(import.meta.dir, '..', 'native', 'blue-audio-play');
+  if (existsSync(playBin)) {
+    const tmp = `/tmp/blue-speak-${Date.now()}.aiff`;
+    const sayArgs = [...(opts.voice ? ['-v', opts.voice] : []), '-o', tmp, text];
+    await run('say', sayArgs, { timeout: 30_000 });
+    await run(playBin, [device, tmp], { timeout: 60_000 });
+    return { ok: true, device };
+  }
   const args = ['-a', device];
   if (opts.voice) args.push('-v', opts.voice);
   args.push(text);
