@@ -146,12 +146,12 @@ Task {
             emit(UtteranceEvent(event: "error", path: nil, durationMs: nil, rms: nil, detail: "no display found"))
             exit(1)
         }
-        let ftApps = content.applications.filter {
-            $0.bundleIdentifier == "com.apple.FaceTime" || $0.applicationName.lowercased().contains("facetime")
+        // FaceTime call audio on macOS is rendered by avconferenced (not FaceTime.app PID),
+        // so capture full display audio excluding our own blue-audio-play process.
+        let excluded = content.applications.filter {
+            $0.applicationName.lowercased().contains("blue-audio-play")
         }
-        let filter = !ftApps.isEmpty
-            ? SCContentFilter(display: display, including: ftApps, exceptingWindows: [])
-            : SCContentFilter(display: display, excludingWindows: [])
+        let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
 
         let cfg = SCStreamConfiguration()
         cfg.capturesAudio = true
@@ -173,7 +173,7 @@ Task {
             path: outDir,
             durationMs: Int(silenceMs),
             rms: rmsThreshold,
-            detail: ftApps.isEmpty ? "system_audio" : "facetime_app"
+            detail: "system_audio_avconferenced"
         ))
     } catch {
         emit(UtteranceEvent(event: "error", path: nil, durationMs: nil, rms: nil, detail: error.localizedDescription))
