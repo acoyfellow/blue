@@ -127,16 +127,24 @@ guard let outDev = allAudioDevices().first(where: { deviceString($0, kAudioObjec
 
 let bluePlayer = BluePlayer(outUid: outUid)
 
-var req = URLRequest(url: URL(string: wsUrlStr)!)
-if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-req.setValue(sessionId, forHTTPHeaderField: "x-blue-session-id")
-
 let urlSession = URLSession(configuration: .default)
-let ws = urlSession.webSocketTask(with: req)
-ws.resume()
+let wsLock = NSLock()
+var currentWs: URLSessionWebSocketTask?
 
-func receiveLoop() {
-    ws.receive { result in
+func connectWs() {
+    var req = URLRequest(url: URL(string: wsUrlStr)!)
+    if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    req.setValue(sessionId, forHTTPHeaderField: "x-blue-session-id")
+    let task = urlSession.webSocketTask(with: req)
+    wsLock.lock()
+    currentWs = task
+    wsLock.unlock()
+    task.resume()
+    receiveLoop(task)
+}
+
+func receiveLoop(_ task: URLSessionWebSocketTask) {
+    task.receive { result in
         switch result {
         case .success(let msg):
             switch msg {
@@ -153,14 +161,16 @@ func receiveLoop() {
             @unknown default:
                 break
             }
-            receiveLoop()
+            receiveLoop(task)
         case .failure(let err):
-            emitJson(["event": "ws_error", "detail": err.localizedDescription])
-            exit(1)
+            emitJson(["event": "ws_reconnecting", "detail": err.localizedDescription])
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.35) {
+                connectWs()
+            }
         }
     }
 }
-receiveLoop()
+connectWs()
 
 let engine = AVAudioEngine()
 let input = engine.inputNode
@@ -207,7 +217,9 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
     let n = Int(outBuf.frameLength)
     var sumSq: Float = 0
     for i in 0..<n {
-        let f = Float(int16Ptr[i]) / 32768.0
+        let boosted = max(-32767.0, min(32767.0, Float(int16Ptr[i]) * 3.0))
+        int16Ptr[i] = Int16(boosted)
+        let f = boosted / 32768.0
         sumSq += f * f
     }
     let rms = sqrt(sumSq / Float(n))
@@ -219,7 +231,10 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
 
     // Send silence upstream while Blue is speaking (+350ms tail) so phone speaker echo never loops back
     let bytes = bluePlayer.isMutedUpstream ? Data(count: n * 2) : Data(bytes: int16Ptr, count: n * 2)
-    ws.send(.data(bytes)) { _ in }
+    wsLock.lock()
+    let activeWs = currentWs
+    wsLock.unlock()
+    activeWs?.send(.data(bytes)) { _ in }
 }
 
 do {
