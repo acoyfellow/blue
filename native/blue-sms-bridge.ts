@@ -94,7 +94,10 @@ function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, custom
       triggerUx(["typing", "off"]);
       const ack = pickSlowAck(lastSlowAckIdx);
       lastSlowAckIdx = ack.index;
-      sendSmsReply(OWNER, customText || ack.text);
+      const msg = customText || ack.text;
+      const uxBin = join(homedir(), "blue/native/blue-ux");
+      const r = existsSync(uxBin) ? Bun.spawnSync([uxBin, "reply", msg]) : null;
+      if (!r || r.exitCode !== 0) sendSmsReply(OWNER, msg);
       setTimeout(() => triggerUx(["typing", "on"]), 600);
       console.log(JSON.stringify({ event: "slow_turn_ack_sent", inboundRowId, ts: new Date().toISOString() }));
     } catch {}
