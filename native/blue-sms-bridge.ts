@@ -245,14 +245,16 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     return;
   }
   markThreadRead();
-  startTypingHeartbeat(rowid);
   const triage = await triageMessage(cmd.text);
   console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
   // Only Tapback if this inbound rowid is still the exact bottom-most message in chat.db (never hit a wrong/outbound bubble)
   const latestMsg = db.query("SELECT ROWID, is_from_me FROM message WHERE COALESCE(associated_message_type, 0) = 0 ORDER BY ROWID DESC LIMIT 1").get() as { ROWID: number; is_from_me: number } | null;
   if (latestMsg && latestMsg.ROWID === rowid && latestMsg.is_from_me === 0) {
-    triggerUx(["react", triage.reaction]);
+    // Run react synchronously BEFORE typing on so Messages.app AX never races between Cmd+T and compose focus
+    const uxBin = join(homedir(), "blue/native/blue-ux");
+    if (existsSync(uxBin)) Bun.spawnSync([uxBin, "react", triage.reaction]);
   }
+  startTypingHeartbeat(rowid);
   scheduleSlowTurnAck(rowid, triage.ackDelayMs, triage.ackMessage);
   const shared = extractSharedUrl(cmd.text);
   const payload = shared
