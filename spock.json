@@ -234,6 +234,40 @@
         "test/fixtures/macos-facetime-notification.json"
       ],
       "test": "test/doctor-and-auth.test.ts"
+    },
+    {
+      "id": "gp-27-apple-shortcuts-app-intents",
+      "name": "Zero-OAuth Apple Shortcuts & App Intents Bridge",
+      "files": [
+        "src/shortcuts-bridge.ts",
+        "scripts/run-shortcut.ts"
+      ],
+      "test": "test/levers-27-30.test.ts"
+    },
+    {
+      "id": "gp-28-mid-call-whisper-copilot",
+      "name": "Opt-In Ambient AirPods Mid-Call Whisper Co-Pilot",
+      "files": [
+        "src/whisper-copilot.ts"
+      ],
+      "test": "test/levers-27-30.test.ts"
+    },
+    {
+      "id": "gp-29-universal-blue-protocol",
+      "name": "Universal Blue Protocol (blue/v1) Wire Contract",
+      "files": [
+        "src/blue-protocol.ts",
+        "docs/protocol.md"
+      ],
+      "test": "test/levers-27-30.test.ts"
+    },
+    {
+      "id": "gp-30-blue-hand-unified-os-bridge",
+      "name": "Blue + Hand Unified Personal OS Bridge (Mac & USB iPhone)",
+      "files": [
+        "src/hand-bridge.ts"
+      ],
+      "test": "test/levers-27-30.test.ts"
     }
   ]
 }

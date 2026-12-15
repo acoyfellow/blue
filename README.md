@@ -39,7 +39,7 @@ bun run scripts/cli.ts demo
 
 ---
 
-## What Blue Does (26 Verified Golden Paths)
+## What Blue Does (30 Verified Golden Paths)
 
 | Layer | Capabilities (`spock.json`) |
 | --- | --- |
