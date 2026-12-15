@@ -17,7 +17,7 @@ git clone https://github.com/acoyfellow/blue.git && cd blue
 ./scripts/setup.sh
 ```
 
-Then verify all **20 Spock Golden Paths** (`spock.json`):
+Then verify all **23 Spock Golden Paths** (`spock.json`):
 
 ```bash
 bun run scripts/verify-golden-paths.ts
@@ -25,14 +25,14 @@ bun run scripts/verify-golden-paths.ts
 
 ---
 
-## What Blue Does (20 Verified Golden Paths)
+## What Blue Does (23 Verified Golden Paths)
 
 | Layer | Capabilities (`spock.json`) |
 | --- | --- |
 | **Voice & Ambient** | 4-device lock-free 1-way `BlueAudio.driver` HAL (zero echo), direct WebSocket `BlueAudioBridge.app`, Semantic Turn-Taking, Voice Pro fillers, **Ambient Wake-Latch** (`Quiet Ambient → "Blue, ..." 45s sticky latch`), **Multi-Agent Voice Join/Leave**, and **Proactive Whisper** (`scripts/blue-whisper.ts`). |
 | **Native iMessage UX** | Auto Read receipts, live `...` typing bubble, native `Cmd+R` inline threaded replies, native `Cmd+T` Tapbacks, **System-1 Complexity Triage** (`2.5s..15s` dynamic inline acks + optional `@cf/cloudflare/clef-2` hook), **Self-Cleaning Ack Tracker**, and **Self-Healing `imagent` Watchdog**. |
 | **Interactive SMS Control** | **Inbound Tapback Control Plane** (`👍`/`👎`/`❓`/`‼️` on Blue's bubbles), **Inbound Voice Notes / Screenshots / Files** (`chat.db` attachments), **Zero-Extra-Apple-ID Multi-Agent Conference** (`/join`, `/drop`, `/roster`, `@agent`), **Switchboard** (`/threads`, `/switch`, `/new`, `/status`), Silent Group-Chat Concierge (`@blue summarize` + OTP redaction), and URL Share TL;DR. |
-| **Rich Media & Cards** | Sandboxed `~/Pictures/blue-outbox/` media delivery (Image, Video, Audio), **Retina Dark-Mode Terminal & PR Review Cards** (`scripts/render-card.ts`), **Event → Card → Tapback Loop**, **Native Apple Rich Link Cards** (OpenGraph), **Apple Contact Card `.vcf`** (`scripts/generate-vcard.ts`), **`.ics` 1-Tap Calendar Invites** (`scripts/generate-ics.ts`), AI Phonebook, and FaceTime Screen-Share vision. |
+| **Rich Media & Cards** | Sandboxed `~/Pictures/blue-outbox/` media delivery (Image, Video, Audio), **Retina Dark-Mode Terminal & PR Review Cards** (`scripts/render-card.ts`), **Event → Card → Tapback Loop**, **Native Apple Rich Link Cards** (OpenGraph), **Apple Contact Card `.vcf`** (`scripts/generate-vcard.ts`), **`.ics` 1-Tap Calendar Invites** (`scripts/generate-ics.ts`), AI Phonebook, Native Bubble/Screen Effects, On-Demand `.m4a` Voice Notes, 1-Tap Apple Maps/CarPlay Cards, and FaceTime Screen-Share vision. |
 
 ---
 

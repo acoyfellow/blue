@@ -183,6 +183,31 @@
         "src/ack-cleanup.ts"
       ],
       "test": "test/bleeding-edge-sms.test.ts"
+    },
+    {
+      "id": "gp-21-native-bubble-screen-effects",
+      "name": "Native Apple Bubble & Screen Effects (Slam, Gentle, Invisible Ink, Confetti)",
+      "files": [
+        "src/effects.ts"
+      ],
+      "test": "test/effects-voice-maps.test.ts"
+    },
+    {
+      "id": "gp-22-on-demand-voice-notes",
+      "name": "On-Demand Native .m4a Voice-Note Replies",
+      "files": [
+        "scripts/send-voice-note.ts"
+      ],
+      "test": "test/effects-voice-maps.test.ts"
+    },
+    {
+      "id": "gp-23-apple-maps-carplay-cards",
+      "name": "1-Tap Apple Maps / CarPlay Location Cards (.loc.vcf + maps.apple.com)",
+      "files": [
+        "src/maps-card.ts",
+        "scripts/send-map-pin.ts"
+      ],
+      "test": "test/effects-voice-maps.test.ts"
     }
   ]
 }
