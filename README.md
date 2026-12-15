@@ -1,67 +1,81 @@
 # blue
 
-> Zero-dependency, security-first iMessage & SMS bridge for macOS.
+> **Your own auditable personal agent phone line — FaceTime Audio + iMessage + MMS/Audio/Video — wired straight to your AI agent with zero Twilio, zero Chrome tabs, and zero SIP disable.**
 
-`blue` reads `~/Library/Messages/chat.db` (read-only via `bun:sqlite`, including `attributedBody` decoding) and sends blue-bubble iMessages or SMS via `argv`-safe AppleScript (`osascript`) — with a **default-deny recipient allowlist**, **OTP/2FA redaction**, **dry-run mode**, and **JSONL audit receipts**.
+`blue` turns any spare Mac signed into a dedicated Apple ID into a real, full-duplex voice & messaging bridge for your personal AI agent. Call it via FaceTime Audio from your iPhone, text it blue bubbles (including images, audio clips, and videos), switch between live agent threads by SMS, and audit every single call and message locally.
+
+---
+
+## Architecture
+
+```
+iPhone (FaceTime Audio + iMessage)
+        │
+        ├── FaceTime Audio (zero Air mic, zero Air speakers)
+        │       ├── Outbound audio ──► Blue Ear ──► Blue Tap (1-way lock-free FIFO HAL driver)
+        │       │                                        │
+        │       │                                        ▼
+        │       │                              BlueAudioBridge.app (Swift)
+        │       │                              • Direct WebSocket (Zero Chrome)
+        │       │                              • `cloudflared access token` auth
+        │       │                              • Pre-cached <250ms thinking fillers
+        │       │                              • Strict single-session PID exclusivity
+        │       │                                        │
+        │       └── Inbound audio  ◄── Blue Mic ◄── Blue Out (1-way lock-free FIFO HAL driver)
+        │
+        └── iMessage / MMS (Messages.app + chat.db)
+                ├── Inbound SMS  ──► blue-sms-bridge.ts (Blue Switchboard: /threads, /switch, /new)
+                │                         └──► POST /api/sessions/<id>/inject
+                └── Outbound     ──► Text replies, images, audio clips, videos (blue-send-media.sh)
+                                     + Tapbacks & "..." typing bubble (blue-ux.swift)
+```
+
+---
+
+## Key Features
+
+- **Lock-Free 4-Device 1-Way Audio HAL Driver (`native/blue-audio/`):** Custom C11 atomic SPSC FIFO CoreAudio driver (`BlueAudio.driver`) exposing two completely isolated 1-way virtual cables (`Blue Out → Blue Mic` and `Blue Ear → Blue Tap`). Zero MacBook mic/speaker bleed, zero echo cancellation distortion, zero voice mirroring.
+- **Zero-Chrome Direct WebSocket Voice (`native/bridge/BlueAudioBridge.swift`):** Native Swift macOS `.app` that streams 16 kHz mono Int16 PCM directly over WebSocket to your agent (`wss://<host>/agents/voice-think-agent/<sessionId>`), authenticated via official `cloudflared access token` (zero Cloudflare Access bypass, zero browser tabs).
+- **Blue Voice Pro Fillers:** Pre-cached natural filler clips (`~/.config/blue/fillers/`) play softly if agent thinking exceeds 650 ms and cancel the millisecond real TTS audio arrives.
+- **Live Two-Way SMS Switchboard (`native/blue-sms-bridge.ts`):** Polls `~/Library/Messages/chat.db` and injects owner replies straight into your active thread. Text `/threads`, `/switch <num|name|id>`, `/new`, or `/status` to jump between threads — SMS and Voice hand off in lockstep.
+- **Rich Media Receipts (`native/blue-send-media.sh`):** Send allowlisted images (`.png`/`.jpg`/`.heic`), playable audio clips (`.m4a`/`.mp3`), and videos (`.mp4`/`.mov`) straight to your iPhone over iMessage.
+- **Native Messages UX (`native/blue-ux.swift`):** Trigger iMessage Tapback reactions (`love`, `like`, `laugh`, etc.) and live `...` typing indicators via macOS Accessibility — zero private APIs, zero SIP disable.
+- **Streamable HTTP MCP Server + MCP Apps (`src/`):** 15 MCP tools + 4 `ui://blue/*` interactive MCP Apps with Bearer auth, OTP redaction, default-deny allowlists, and JSONL audit logs.
+
+---
+
+## Security & Privacy
+
+- **Zero Twilio / Zero third-party telephony relay:** Audio and messages travel exclusively over Apple FaceTime/iMessage and your own authenticated endpoint.
+- **Zero Cloudflare Access bypass:** Uses official `cloudflared access token` CLI auth on the host Mac.
+- **Default-deny allowlist:** Outbound calls, SMS, and media attachments refuse any recipient not explicitly listed in `BLUE_OWNERS`.
+- **OTP redaction by default:** 4–8 digit verification codes are automatically redacted from message reads.
+- **Zero SIP disable / Zero private frameworks:** Uses standard CoreAudio HAL plug-in APIs, Accessibility (`AXUIElement`), and AppleScript.
+
+---
 
 ## Quickstart
 
-You need a Mac with **Messages** signed into iMessage and **Bun**.
-
-1. Grant **Full Disk Access** to your terminal in *System Settings → Privacy & Security → Full Disk Access*.
-2. Check readiness:
-
 ```bash
-bunx github:acoyfellow/blue doctor
+# 1. Install dependencies & run test suite
+bun install
+bun test
+
+# 2. Build & install the 4-device 1-way HAL audio driver (macOS)
+make -C native audio
+sudo /usr/local/bin/blue-install-driver
+
+# 3. Compile native Swift helpers
+swiftc -O native/bridge/BlueAudioBridge.swift -o native/BlueAudioBridge.app/Contents/MacOS/BlueAudioBridge
+swiftc -O native/voice-ax.swift -o native/blue-voice-ax
+swiftc -O native/blue-ux.swift -o native/blue-ux
+
+# 4. Run the MCP server (stdio or Streamable HTTP)
+bun run src/cli.ts mcp --http --port 8791
 ```
 
-3. Read & send:
+---
 
-```bash
-blue chats
-blue recent --limit 10
-blue search "flight"
-BLUE_ALLOW="+14155550100" blue send "+14155550100" "omw" --dry-run
-```
+## License
 
-## MCP server
-
-Read-only by default; outbound `blue_send` only permits recipients listed in `BLUE_ALLOW`:
-
-```json
-{
-  "mcpServers": {
-    "blue": {
-      "command": "bunx",
-      "args": ["github:acoyfellow/blue", "mcp"],
-      "env": {
-        "BLUE_ALLOW": "+14155550100",
-        "BLUE_AUDIT_LOG": "~/.config/blue/audit.jsonl"
-      }
-    }
-  }
-}
-```
-
-## Agent mode
-
-Run `blue` as an agent on a Mac signed into its **own** Apple ID. You text it like any contact, so there is no self-echo.
-
-```bash
-BLUE_OWNERS="+15555550100" bun src/cli.ts agent --name air --dry-run
-```
-
-- **Fails closed:** it only answers `BLUE_OWNERS` (you) and `BLUE_PEERS` (sibling agents). Everyone else is ignored.
-- **Group chats:** it replies only when mentioned (`@air`, or `@all`).
-- **No runaway loops:** agent-to-agent replies stop after `--max-hops` (default 3) until a human speaks.
-- **Always on:** `blue plist --name air` prints a launchd plist.
-
-The default brain is an echo (`[air] heard: …`) to prove the loop. Pass your own `brain` to `startAgent()` from code.
-
-## Security model
-
-- `chat.db` is opened **read-only**.
-- AppleScript gets recipient and text as **argv**, never interpolated into script source.
-- **Default-deny** recipient allowlist on every send.
-- 2FA / OTP codes are **redacted** before text leaves `blue`.
-- Optional **JSONL audit** receipt for every send attempt.
+MIT

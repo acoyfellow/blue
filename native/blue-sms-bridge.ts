@@ -65,6 +65,12 @@ function decodeAttributedBody(buf: Uint8Array | null): string {
   return m ? m[0].replace(/^\+/, "").trim() : "";
 }
 
+function triggerUx(args: string[]) {
+  const bin = join(homedir(), "blue/native/blue-ux");
+  if (!existsSync(bin)) return;
+  try { Bun.spawn([bin, ...args], { stdout: "ignore", stderr: "ignore" }); } catch {}
+}
+
 async function injectToMyAx(sessionId: string, rowid: number, sender: string, text: string) {
   if (!sessionId) return;
   const tok = getCfAccessToken();
@@ -118,6 +124,7 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     console.log(JSON.stringify({ event: "switchboard_switch", sessionId: hit.id, name: hit.name, ts: new Date().toISOString() }));
     return;
   }
+  triggerUx(["typing", "on"]);
   await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
 }
 
