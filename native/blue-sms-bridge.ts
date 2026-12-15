@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { parseSwitchboardCommand, matchSession, formatThreadsList, type SessionSummary } from "../src/switchboard";
 import { classifyReaction } from "../src/reaction-classifier";
+import { extractSharedUrl } from "../src/url-share";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
 const MYAX_HOST = process.env.BLUE_MYAX_HOST || "my.ax.cloudflare.dev";
@@ -160,7 +161,11 @@ async function handleInbound(rowid: number, sender: string, body: string) {
   triggerUx(["react", reaction]);
   setTimeout(() => triggerUx(["typing", "on"]), 900);
   scheduleSlowTurnAck(rowid);
-  await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
+  const shared = extractSharedUrl(cmd.text);
+  const payload = shared
+    ? `[Shared URL: ${shared.url}]${shared.note ? ` ${shared.note}` : ""} (Summarize TL;DR concisely and reply over iMessage with a visual preview if helpful)`
+    : cmd.text;
+  await injectToMyAx(getSessionId(), rowid, sender, payload);
 }
 
 const db = new Database(CHAT_DB, { readonly: true });
