@@ -131,6 +131,36 @@ function saveConference(state: ConferenceState) {
   } catch {}
 }
 
+
+let typingHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+function stopTypingHeartbeat() {
+  if (typingHeartbeatTimer) {
+    clearInterval(typingHeartbeatTimer);
+    typingHeartbeatTimer = null;
+  }
+}
+function startTypingHeartbeat(inboundRowId: number) {
+  stopTypingHeartbeat();
+  const startedAt = Date.now();
+  triggerUx(["typing", "on"]);
+  typingHeartbeatTimer = setInterval(() => {
+    try {
+      if (Date.now() - startedAt > 90_000) {
+        stopTypingHeartbeat();
+        return;
+      }
+      const sent = db.query("SELECT COUNT(*) as cnt FROM message WHERE is_from_me = 1 AND ROWID > ? AND COALESCE(associated_message_type, 0) = 0").get(inboundRowId) as { cnt: number };
+      if (sent && sent.cnt > 0) {
+        stopTypingHeartbeat();
+        return;
+      }
+      triggerUx(["typing", "on"]);
+    } catch {
+      stopTypingHeartbeat();
+    }
+  }, 12_000);
+}
+
 function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, customText?: string) {
   ackTracker.schedule(inboundRowId);
   if (pendingAckTimer) clearTimeout(pendingAckTimer);
@@ -146,6 +176,7 @@ function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, custom
       const uxBin = join(homedir(), "blue/native/blue-ux");
       const r = existsSync(uxBin) ? Bun.spawnSync([uxBin, "reply", msg]) : null;
       if (!r || r.exitCode !== 0) sendSmsReply(OWNER, msg);
+      setTimeout(() => triggerUx(["typing", "on"]), 500);
       setTimeout(() => triggerUx(["typing", "on"]), 600);
       console.log(JSON.stringify({ event: "slow_turn_ack_sent", inboundRowId, ts: new Date().toISOString() }));
     } catch {}
@@ -214,6 +245,7 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     return;
   }
   markThreadRead();
+  startTypingHeartbeat(rowid);
   const triage = await triageMessage(cmd.text);
   console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
   // Only Tapback if this inbound rowid is still the exact bottom-most message in chat.db (never hit a wrong/outbound bubble)
@@ -221,7 +253,6 @@ async function handleInbound(rowid: number, sender: string, body: string) {
   if (latestMsg && latestMsg.ROWID === rowid && latestMsg.is_from_me === 0) {
     triggerUx(["react", triage.reaction]);
   }
-  setTimeout(() => triggerUx(["typing", "on"]), 900);
   scheduleSlowTurnAck(rowid, triage.ackDelayMs, triage.ackMessage);
   const shared = extractSharedUrl(cmd.text);
   const payload = shared
