@@ -6,8 +6,12 @@
 // authenticated via `cloudflared access token`, OR to a custom BLUE_VOICE_WS_URL.
 //
 // Receives binary audio (MP3/WAV) back on the same WebSocket and plays it directly
-// to "Blue Out" (1-way output paired with "Blue Mic") via CoreAudio UID, with
-// strict single-session exclusivity (PID lockfile) and zero Chrome tabs.
+// to "Blue Out" (1-way output paired with "Blue Mic") via CoreAudio UID, with:
+//   - Strict single-session exclusivity (PID lockfile /tmp/blue-audio-bridge.pid)
+//   - Blue Voice Pro fillers (plays pre-cached subtle filler clip if thinking >650ms,
+//     instantly cancelled the millisecond real rx_audio arrives)
+//   - Automatic fresh `cloudflared access token` refresh on every reconnect
+//   - Zero Chrome tabs
 import AVFoundation
 import CoreAudio
 import Foundation
@@ -73,6 +77,16 @@ func fetchCloudflaredToken(appUrl: String) -> String {
     return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 }
 
+func loadFillerClips(dir: String) -> [Data] {
+    guard let items = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
+    let allowed = Set(["wav", "mp3", "aiff", "m4a"])
+    return items.sorted().compactMap { name in
+        let ext = URL(fileURLWithPath: name).pathExtension.lowercased()
+        guard allowed.contains(ext) else { return nil }
+        return try? Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent(name))
+    }
+}
+
 // Strict single-session exclusivity: terminate any prior BlueAudioBridge cleanly
 let pidFile = "/tmp/blue-audio-bridge.pid"
 if let prev = try? String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
@@ -86,11 +100,16 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
     private let outUid: String
     private var player: AVAudioPlayer?
     private var queue: [Data] = []
+    private var isPlayingFiller = false
     private let lock = NSLock()
     private var muteUntil: Date = .distantPast
+    private var fillerWork: DispatchWorkItem?
+    private let fillers: [Data]
+    private var fillerIdx = 0
 
-    init(outUid: String) {
+    init(outUid: String, fillers: [Data]) {
         self.outUid = outUid
+        self.fillers = fillers
     }
 
     var isMutedUpstream: Bool {
@@ -101,9 +120,59 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
         return Date() < muteUntil
     }
 
+    func scheduleFiller(delayMs: Int = 650) {
+        guard !fillers.isEmpty else { return }
+        lock.lock()
+        fillerWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.playNextFillerIfIdle()
+        }
+        fillerWork = work
+        lock.unlock()
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(delayMs), execute: work)
+    }
+
+    func cancelPendingFiller() {
+        lock.lock()
+        fillerWork?.cancel()
+        fillerWork = nil
+        lock.unlock()
+    }
+
+    private func playNextFillerIfIdle() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let p = player, p.isPlaying { return }
+        if !queue.isEmpty || fillers.isEmpty { return }
+        let clip = fillers[fillerIdx % fillers.count]
+        fillerIdx += 1
+        do {
+            let p = try AVAudioPlayer(data: clip)
+            p.currentDevice = outUid
+            p.volume = 0.55
+            p.delegate = self
+            p.prepareToPlay()
+            p.play()
+            player = p
+            isPlayingFiller = true
+            muteUntil = Date().addingTimeInterval(p.duration + 0.15)
+            emitJson(["event": "filler_played", "bytes": clip.count])
+        } catch {
+            isPlayingFiller = false
+        }
+    }
+
     func enqueue(data: Data) {
         lock.lock()
         defer { lock.unlock() }
+        fillerWork?.cancel()
+        fillerWork = nil
+        // Instantly cancel any active filler clip the millisecond real TTS arrives
+        if isPlayingFiller {
+            player?.stop()
+            player = nil
+            isPlayingFiller = false
+        }
         if let p = player, p.isPlaying {
             queue.append(data)
             return
@@ -115,10 +184,12 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
         do {
             let p = try AVAudioPlayer(data: data)
             p.currentDevice = outUid
+            p.volume = 1.0
             p.delegate = self
             p.prepareToPlay()
             p.play()
             player = p
+            isPlayingFiller = false
             muteUntil = Date().addingTimeInterval(p.duration + 0.35)
         } catch {
             emitJson(["event": "play_error", "error": error.localizedDescription])
@@ -134,6 +205,7 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
         lock.lock()
         defer { lock.unlock() }
         self.player = nil
+        self.isPlayingFiller = false
         if !queue.isEmpty {
             let next = queue.removeFirst()
             startLocked(data: next)
@@ -145,9 +217,12 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
     func stop() {
         lock.lock()
         defer { lock.unlock() }
+        fillerWork?.cancel()
+        fillerWork = nil
         queue.removeAll()
         player?.stop()
         player = nil
+        isPlayingFiller = false
         muteUntil = .distantPast
     }
 }
@@ -161,6 +236,7 @@ let token = env["BLUE_VOICE_TOKEN"] ?? ""
 let inName = env["BLUE_TAP_DEVICE"] ?? "Blue Tap"
 let outName = env["BLUE_OUT_DEVICE"] ?? "Blue Out"
 let auditPath = env["BLUE_VOICE_AUDIT"]
+let fillersDir = env["BLUE_FILLERS_DIR"] ?? (NSHomeDirectory() + "/.config/blue/fillers")
 
 guard let inDev = allAudioDevices().first(where: { deviceString($0, kAudioObjectPropertyName) == inName }) else {
     emitJson(["event": "error", "detail": "input device not found: \(inName)"])
@@ -172,7 +248,8 @@ guard let outDev = allAudioDevices().first(where: { deviceString($0, kAudioObjec
     exit(1)
 }
 
-let bluePlayer = BluePlayer(outUid: outUid)
+let fillerClips = loadFillerClips(dir: fillersDir)
+let bluePlayer = BluePlayer(outUid: outUid, fillers: fillerClips)
 let urlSession = URLSession(configuration: .default)
 let wsLock = NSLock()
 var currentWs: URLSessionWebSocketTask?
@@ -196,6 +273,7 @@ func connectWs() {
     var req = URLRequest(url: URL(string: urlStr)!)
     req.setValue(sessionId, forHTTPHeaderField: "x-blue-session-id")
     if isMyAxMode {
+        // Always fetch fresh cloudflared access token on connect/reconnect so JWT expiry never drops the line
         let cfTok = env["BLUE_CF_ACCESS_TOKEN"] ?? fetchCloudflaredToken(appUrl: "https://\(myaxHost)")
         if !cfTok.isEmpty {
             req.setValue(cfTok, forHTTPHeaderField: "cf-access-token")
@@ -231,6 +309,12 @@ func receiveLoop(_ task: URLSessionWebSocketTask) {
                     let typ = obj["type"] as? String ?? ""
                     if typ == "barge_in" || typ == "interrupt" {
                         bluePlayer.stop()
+                    } else if typ == "status", let st = obj["status"] as? String {
+                        if st == "thinking" {
+                            bluePlayer.scheduleFiller(delayMs: 650)
+                        } else if st == "listening" || st == "idle" {
+                            bluePlayer.cancelPendingFiller()
+                        }
                     }
                     if typ != "cf_agent_mcp_servers" && typ != "cf_agent_state" {
                         emitJson(obj, auditPath: (typ == "voice_turn" || typ == "transcript_end") ? auditPath : nil)
@@ -241,6 +325,7 @@ func receiveLoop(_ task: URLSessionWebSocketTask) {
             }
             receiveLoop(task)
         case .failure(let err):
+            bluePlayer.cancelPendingFiller()
             emitJson(["event": "ws_reconnecting", "detail": err.localizedDescription])
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
                 connectWs()
@@ -249,7 +334,6 @@ func receiveLoop(_ task: URLSessionWebSocketTask) {
     }
 }
 
-// Graceful shutdown on SIGTERM: send end_call and close socket
 signal(SIGTERM, SIG_IGN)
 let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
 termSrc.setEventHandler {
@@ -320,7 +404,7 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
     if rms > maxRmsSeen { maxRmsSeen = rms }
     chunkCount += 1
     if chunkCount % 100 == 0 {
-        emitJson(["event": "telemetry", "chunks": chunkCount, "maxRms": maxRmsSeen, "inDevice": inName, "outDevice": outName, "sessionId": sessionId])
+        emitJson(["event": "telemetry", "chunks": chunkCount, "maxRms": maxRmsSeen, "inDevice": inName, "outDevice": outName, "sessionId": sessionId, "fillers": fillerClips.count])
     }
 
     let muted = bluePlayer.isMutedUpstream
@@ -347,7 +431,7 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
 
 do {
     try engine.start()
-    emitJson(["event": "bridge_started", "mode": isMyAxMode ? "myax_direct_ws" : "custom_ws", "sessionId": sessionId, "inDevice": inName, "outDevice": outName])
+    emitJson(["event": "bridge_started", "mode": isMyAxMode ? "myax_direct_ws" : "custom_ws", "sessionId": sessionId, "inDevice": inName, "outDevice": outName, "fillers": fillerClips.count])
 } catch {
     emitJson(["event": "error", "detail": "engine.start failed: \(error.localizedDescription)"])
     exit(1)

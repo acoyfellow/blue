@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { parseSwitchboardCommand, matchSession, formatThreadsList, type SessionSummary } from "../src/switchboard";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
 const MYAX_HOST = process.env.BLUE_MYAX_HOST || "my.ax.cloudflare.dev";
@@ -15,12 +16,43 @@ function getSessionId(): string {
       if (s) return s;
     }
   } catch {}
-  return process.env.BLUE_SESSION_ID || "";
+  return process.env.BLUE_SESSION_ID || "573c1e95-c516-4dae-979f-9bb508e71103";
+}
+
+function setSessionId(id: string) {
+  mkdirSync(dirname(SESSION_FILE), { recursive: true });
+  writeFileSync(SESSION_FILE, `${id.trim()}\n`, "utf8");
+  // Hand off voice bridge immediately so SMS & Voice stay on the same thread
+  const uid = process.getuid ? process.getuid() : 501;
+  Bun.spawnSync(["launchctl", "kickstart", "-k", `gui/${uid}/dev.acoyfellow.blue.bridge`]);
 }
 
 function getCfAccessToken(): string {
   const proc = Bun.spawnSync(["/opt/homebrew/bin/cloudflared", "access", "token", `-app=https://${MYAX_HOST}`]);
   return proc.stdout.toString().trim();
+}
+
+function sendSmsReply(to: string, text: string) {
+  const script = `on run argv
+  set targetHandle to item 1 of argv
+  set msgBody to item 2 of argv
+  tell application "Messages"
+    set targetService to 1st account whose service type = iMessage
+    set targetBuddy to participant targetHandle of targetService
+    send msgBody to targetBuddy
+  end tell
+end run`;
+  Bun.spawnSync(["osascript", "-e", script, to, text]);
+}
+
+async function listMyAxSessions(): Promise<SessionSummary[]> {
+  const tok = getCfAccessToken();
+  const res = await fetch(`https://${MYAX_HOST}/api/sessions?limit=10`, {
+    headers: { "cf-access-token": tok },
+  });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { result?: { sessions?: SessionSummary[] } };
+  return data?.result?.sessions ?? [];
 }
 
 function decodeAttributedBody(buf: Uint8Array | null): string {
@@ -51,6 +83,44 @@ async function injectToMyAx(sessionId: string, rowid: number, sender: string, te
   console.log(JSON.stringify({ event: "sms_injected", rowid, sessionId, status: res.status, text: text.slice(0, 80), ts: new Date().toISOString() }));
 }
 
+async function handleInbound(rowid: number, sender: string, body: string) {
+  const cmd = parseSwitchboardCommand(body);
+  if (cmd.kind === "threads") {
+    const sessions = await listMyAxSessions();
+    sendSmsReply(OWNER, formatThreadsList(sessions, getSessionId()));
+    console.log(JSON.stringify({ event: "switchboard_threads", count: sessions.length, ts: new Date().toISOString() }));
+    return;
+  }
+  if (cmd.kind === "status") {
+    const active = getSessionId();
+    sendSmsReply(OWNER, `Blue Switchboard active thread: ${active.slice(0, 8)} (${active}).\nCommands: /threads, /switch <num|name|id>, /new`);
+    return;
+  }
+  if (cmd.kind === "new") {
+    const freshId = crypto.randomUUID();
+    setSessionId(freshId);
+    sendSmsReply(OWNER, `Switched SMS + Voice to new thread ${freshId.slice(0, 8)}.`);
+    if (cmd.title) {
+      await injectToMyAx(freshId, rowid, sender, cmd.title);
+    }
+    console.log(JSON.stringify({ event: "switchboard_new", sessionId: freshId, ts: new Date().toISOString() }));
+    return;
+  }
+  if (cmd.kind === "switch") {
+    const sessions = await listMyAxSessions();
+    const hit = matchSession(sessions, cmd.query);
+    if (!hit) {
+      sendSmsReply(OWNER, `No thread matched "${cmd.query}". Reply /threads to see active threads.`);
+      return;
+    }
+    setSessionId(hit.id);
+    sendSmsReply(OWNER, `Switched SMS + Voice -> ${hit.name || "Untitled"} (${hit.id.slice(0, 8)}).`);
+    console.log(JSON.stringify({ event: "switchboard_switch", sessionId: hit.id, name: hit.name, ts: new Date().toISOString() }));
+    return;
+  }
+  await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
+}
+
 const db = new Database(CHAT_DB, { readonly: true });
 let lastRowId = (db.query("SELECT COALESCE(MAX(ROWID), 0) AS m FROM message").get() as { m: number }).m;
 console.log(JSON.stringify({ event: "sms_bridge_started", lastRowId, owner: OWNER, sessionId: getSessionId(), ts: new Date().toISOString() }));
@@ -72,7 +142,7 @@ setInterval(async () => {
       if (!sender.includes(OWNER.replace(/^\+1/, ""))) continue;
       const body = (r.text || "").trim() || decodeAttributedBody(r.attributedBody);
       if (!body) continue;
-      await injectToMyAx(getSessionId(), r.rowid, sender, body);
+      await handleInbound(r.rowid, sender, body);
     }
   } catch (err) {
     console.error(JSON.stringify({ event: "sms_poll_error", error: String(err) }));
