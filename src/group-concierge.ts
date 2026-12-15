@@ -2,7 +2,7 @@
 //   - 100% silent in human group chats unless @<agent> or @all is mentioned.
 //   - Supports "@blue summarize [N]" / "@blue catchup [N]" to distill the last N group messages
 //     with automatic OTP redaction.
-import { redactOtp } from "./messages";
+import { redactOtp } from "./policy";
 
 export type ConciergeAction =
   | { kind: "ignore" }

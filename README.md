@@ -1,102 +1,81 @@
 # blue
 
-> **Your own auditable personal agent phone line — FaceTime Audio + iMessage + MMS/Audio/Video — wired straight to your AI agent with zero Twilio, zero Chrome tabs, and zero SIP disable.**
+> **Stop building another AI app. Make your AI a Contact.**
+>
+> **No extra hardware. No Twilio. No SIM card. No monthly phone plan. No SIP disable.**
 
-**No extra hardware required. No Twilio. No SIM card. No monthly phone plan.**
+The whole trick is simply a **free dedicated second Apple ID** (e.g. `blue@yourdomain.com`) signed into `Messages.app` and `FaceTime.app` on any Mac you already own (or a separate macOS user account on your daily Mac so your personal iMessage stays untouched).
 
-The whole trick is simply a **free dedicated second Apple ID** (e.g. `agent@yourdomain.com`) signed into `Messages.app` and `FaceTime.app` — running on any Mac you already own (or in a separate macOS user account on your daily Mac so your personal iMessage stays untouched). Call it via FaceTime Audio from your iPhone, text it blue bubbles (including images, audio clips, and videos), switch between live agent threads by SMS, and audit every single call and message locally.
+Because your AI is now a **native Apple Contact**, it inherits privileged OS surfaces that **no third-party AI app (ChatGPT, Claude, Perplexity)** can ever touch:
+
+- **CarPlay:** *"Hey Siri, FaceTime Blue"* or *"Hey Siri, text Blue…"* hands-free while driving.
+- **AirPods:** Siri announces Blue’s texts in your ears and lets you reply hands-free.
+- **Apple Watch:** Blue lives natively on your wrist with zero Watch app.
+- **iPhone Action Button:** One physical click → instant full-duplex voice call (`docs/ios-action-button.md`).
+- **Real Group Chats:** Add Blue to any human iMessage group — 100% silent until `@blue`’d.
+- **1-Tap Contact Card (`.vcf`):** `blue` texts you its own Apple Contact Card with avatar + handle (`scripts/generate-vcard.ts`).
 
 ---
 
 ## Architecture
 
 ```
-iPhone (FaceTime Audio + iMessage)
+iPhone / CarPlay / AirPods / Apple Watch (FaceTime + iMessage)
         │
-        ├── FaceTime Audio (zero Air mic, zero Air speakers)
+        ├── FaceTime Audio & Screen-Share (zero Mac mic/speaker bleed)
         │       ├── Outbound audio ──► Blue Ear ──► Blue Tap (1-way lock-free FIFO HAL driver)
         │       │                                        │
         │       │                                        ▼
         │       │                              BlueAudioBridge.app (Swift)
-        │       │                              • Direct WebSocket (Zero Chrome)
-        │       │                              • `cloudflared access token` auth
-        │       │                              • Pre-cached <250ms thinking fillers
+        │       │                              • Zero-Chrome Direct WebSocket
+        │       │                              • Semantic Turn-Taking (350ms / 700ms / 1600ms)
+        │       │                              • Pre-cached thinking fillers + TTFA HUD
         │       │                              • Strict single-session PID exclusivity
         │       │                                        │
-        │       └── Inbound audio  ◄── Blue Mic ◄── Blue Out (1-way lock-free FIFO HAL driver)
+        │       ├── Inbound audio  ◄── Blue Mic ◄── Blue Out (1-way lock-free FIFO HAL driver)
+        │       └── Screen-Share   ──► blue-facetime-vision.sh (live iPhone screen frame grabber)
         │
-        └── iMessage / MMS (Messages.app + chat.db)
-                ├── Inbound SMS  ──► blue-sms-bridge.ts (Blue Switchboard: /threads, /switch, /new)
-                │                         └──► POST /api/sessions/<id>/inject
-                └── Outbound     ──► Text replies, images, audio clips, videos (blue-send-media.sh)
-                                     + Tapbacks & "..." typing bubble (blue-ux.swift)
+        └── iMessage / Rich Media (Messages.app + chat.db)
+                ├── Inbound SMS  ──► blue-sms-bridge.ts
+                │                    • Switchboard (/threads, /switch, /new, /status)
+                │                    • Silent Group-Chat Concierge (@blue summarize [N])
+                │                    • iOS Share Sheet URL -> instant TL;DR
+                │                    • <1ms 6-emoji Tapback classifier + varied 10s slow-ack
+                └── Outbound     ──► Text, Images, Videos, Audio, .vcf Cards (blue-send-media.sh)
+                                     + Read receipts, "..." typing bubble, Cmd+R threaded replies (blue-ux)
 ```
 
 ---
 
 ## Key Features
 
-- **Lock-Free 4-Device 1-Way Audio HAL Driver (`native/blue-audio/`):** Custom C11 atomic SPSC FIFO CoreAudio driver (`BlueAudio.driver`) exposing two completely isolated 1-way virtual cables (`Blue Out → Blue Mic` and `Blue Ear → Blue Tap`). Zero MacBook mic/speaker bleed, zero echo cancellation distortion, zero voice mirroring.
-- **Zero-Chrome Direct WebSocket Voice (`native/bridge/BlueAudioBridge.swift`):** Native Swift macOS `.app` that streams 16 kHz mono Int16 PCM directly over WebSocket to your agent (`wss://<host>/agents/voice-think-agent/<sessionId>`), authenticated via official `cloudflared access token` (zero Cloudflare Access bypass, zero browser tabs).
-- **Blue Voice Pro Fillers:** Pre-cached natural filler clips (`~/.config/blue/fillers/`) play softly if agent thinking exceeds 650 ms and cancel the millisecond real TTS audio arrives.
-- **Live Two-Way SMS Switchboard (`native/blue-sms-bridge.ts`):** Polls `~/Library/Messages/chat.db` and injects owner replies straight into your active thread. Text `/threads`, `/switch <num|name|id>`, `/new`, or `/status` to jump between threads — SMS and Voice hand off in lockstep.
-- **Rich Media Receipts (`native/blue-send-media.sh`):** Send allowlisted images (`.png`/`.jpg`/`.heic`), playable audio clips (`.m4a`/`.mp3`), and videos (`.mp4`/`.mov`) straight to your iPhone over iMessage.
-- **Native Messages UX (`native/blue-ux.swift`):** Trigger iMessage Tapback reactions (`love`, `like`, `laugh`, etc.) and live `...` typing indicators via macOS Accessibility — zero private APIs, zero SIP disable.
-- **Streamable HTTP MCP Server + MCP Apps (`src/`):** 15 MCP tools + 4 `ui://blue/*` interactive MCP Apps with Bearer auth, OTP redaction, default-deny allowlists, and JSONL audit logs.
-
----
-
-## Security & Privacy
-
-- **Zero Twilio / Zero third-party telephony relay:** Audio and messages travel exclusively over Apple FaceTime/iMessage and your own authenticated endpoint.
-- **Zero Cloudflare Access bypass:** Uses official `cloudflared access token` CLI auth on the host Mac.
-- **Default-deny allowlist:** Outbound calls, SMS, and media attachments refuse any recipient not explicitly listed in `BLUE_OWNERS`.
-- **OTP redaction by default:** 4–8 digit verification codes are automatically redacted from message reads.
-- **Zero SIP disable / Zero private frameworks:** Uses standard CoreAudio HAL plug-in APIs, Accessibility (`AXUIElement`), and AppleScript.
-
----
-
-## Quickstart
-
-```bash
-# 1. Install dependencies & run test suite
-bun install
-bun test
-
-# 2. Build & install the 4-device 1-way HAL audio driver (macOS)
-make -C native audio
-sudo /usr/local/bin/blue-install-driver
-
-# 3. Compile native Swift helpers
-swiftc -O native/bridge/BlueAudioBridge.swift -o native/BlueAudioBridge.app/Contents/MacOS/BlueAudioBridge
-swiftc -O native/voice-ax.swift -o native/blue-voice-ax
-swiftc -O native/blue-ux.swift -o native/blue-ux
-
-# 4. Run the MCP server (stdio or Streamable HTTP)
-bun run src/cli.ts mcp --http --port 8791
-```
+- **Lock-Free 4-Device 1-Way Audio HAL Driver (`native/blue-audio/`):** Custom C11 atomic SPSC FIFO CoreAudio driver (`BlueAudio.driver`) exposing two completely isolated 1-way virtual cables (`Blue Out → Blue Mic` and `Blue Ear → Blue Tap`). Zero Mac mic/speaker bleed, zero voice mirroring.
+- **Zero-Chrome Direct WebSocket Voice (`native/bridge/BlueAudioBridge.swift`):** Native Swift `.app` streaming 16 kHz mono Int16 PCM directly over WebSocket with Semantic Turn-Taking (`src/turn-taking.ts`), pre-cached thinking fillers, and per-turn `TTFA` telemetry.
+- **FaceTime Screen-Share Co-Pilot (`native/blue-facetime-vision.sh`):** Tap *Share My Screen* on a FaceTime call from your iPhone → Blue captures live frames from the FaceTime window on Mac for real-time vision guidance (zero USB, zero jailbreak).
+- **Silent Group-Chat Concierge (`src/group-concierge.ts`):** 100% silent in human group chats until `@blue` or `@all` is mentioned; supports `@blue summarize [N]` / `@blue catchup` with automatic OTP redaction and agent-to-agent hop caps.
+- **Multi-Agent AI Phonebook & `.vcf` Contact Cards (`src/vcard.ts`, `src/phonebook.ts`):** Define specialist contacts (`Blue`, `Scout`, `Ops`), export 1-tap Apple Contact Cards with embedded avatars, and route group chats by `@mention`.
+- **Native Messages UX (`native/blue-ux.swift`, `src/reaction-classifier.ts`, `src/slow-ack.ts`):** Read receipts, live `...` typing bubble, native `Cmd+R` inline threaded replies, `<1ms` 6-emoji Tapback classifier (`❤️ 👍 👎 😂 ‼️ ❓`), and varied non-repeating 10s+ status acks.
+- **Rich Media (`native/blue-send-media.sh`):** Allowlisted iMessage sender for images, videos, playable audio clips, and `.vcf` Contact Cards (auto-staged into `~/Pictures/blue-outbox/` for macOS sandbox compatibility).
+- **Spock Golden-Path Contract (`spock.json`):** Every golden path is locked and machine-verified via `bun run scripts/verify-golden-paths.ts`.
 
 ---
 
 ## Connect Any Agent Harness
 
-`blue` has **zero vendor lock-in** — it is a standalone MCP server + native macOS audio/iMessage bridge that plugs into any agent harness:
+`blue` has **zero vendor lock-in** — plug it into Claude Desktop, Cursor, Windsurf, Pi, OpenAI Agents, or your own custom harness:
 
-### 1. Any MCP Client (Claude Desktop, Cursor, Windsurf, Pi, custom agents)
+### 1. Any MCP Client (stdio or Streamable HTTP)
 ```json
 {
   "mcpServers": {
     "blue": {
       "command": "bun",
       "args": ["run", "/path/to/blue/src/cli.ts", "mcp"],
-      "env": {
-        "BLUE_OWNERS": "+15551234567"
-      }
+      "env": { "BLUE_OWNERS": "+15551234567" }
     }
   }
 }
 ```
-Or run over Streamable HTTP MCP with Bearer auth:
 ```bash
 BLUE_OWNERS="+15551234567" BLUE_MCP_TOKEN="secret" bun run src/cli.ts mcp --http --port 8791
 ```
@@ -111,15 +90,26 @@ open native/BlueAudioBridge.app
 ### 3. Any CLI / Webhook SMS Brain
 - **Stdin/stdout CLI hook:** `BLUE_BRAIN_CMD="python3 my_agent.py"`
 - **HTTP webhook:** `BLUE_WEBHOOK_URL="https://your-agent.example.com/sms"`
-- **Optional `my.ax` adapter:** `BLUE_MYAX_HOST="my.ax.cloudflare.dev"` (uses `cloudflared access token`)
+- **Optional `my.ax` adapter:** `BLUE_MYAX_HOST="my.ax.cloudflare.dev"` (official `cloudflared access token`, zero Access bypass)
 
-### 4. Native Messages UX (`blue-ux`)
+---
+
+## Quickstart (60 Seconds)
+
 ```bash
-./native/blue-ux typing on          # show live "..." typing bubble
-./native/blue-ux typing off         # clear typing bubble
-./native/blue-ux reply "On it!"     # native inline threaded reply (Cmd+R)
-./native/blue-ux react like         # native Tapback reaction (Cmd+T + 1..6)
+./scripts/setup.sh
+bun run scripts/verify-golden-paths.ts
+bun run scripts/generate-vcard.ts --name Blue --handle your-agent@icloud.com
 ```
+
+---
+
+## Security & Privacy
+
+- **Zero Twilio / Zero third-party telephony relay.**
+- **Zero Cloudflare Access bypass** (official `cloudflared access token` CLI only).
+- **Zero SIP disable / Zero private Apple frameworks.**
+- **Default-deny `BLUE_OWNERS` allowlist** + **automatic OTP redaction** + **JSONL audit logs**.
 
 ---
 
