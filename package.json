@@ -16,7 +16,7 @@
   },
   "scripts": {
     "test": "bun test",
-    "doctor": "bun src/cli.ts doctor",
+    "doctor": "bun run scripts/doctor.ts",
     "verify": "bun run scripts/verify-golden-paths.ts"
   },
   "files": [

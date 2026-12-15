@@ -208,6 +208,32 @@
         "scripts/send-map-pin.ts"
       ],
       "test": "test/effects-voice-maps.test.ts"
+    },
+    {
+      "id": "gp-24-fail-closed-doctor",
+      "name": "Fail-Closed Read-Only `blue doctor` Pre-Flight Diagnostics",
+      "files": [
+        "src/doctor.ts",
+        "scripts/doctor.ts"
+      ],
+      "test": "test/doctor-and-auth.test.ts"
+    },
+    {
+      "id": "gp-25-strict-e164-caller-authority",
+      "name": "Strict E.164 Caller Authority & AMBIGUOUS_ACTION Fail-Closed Guard",
+      "files": [
+        "src/caller-auth.ts"
+      ],
+      "test": "test/doctor-and-auth.test.ts"
+    },
+    {
+      "id": "gp-26-ax-fixtures-and-optin-recording",
+      "name": "Recorded macOS AX Observation Fixtures & Opt-In-Only Call Recording Policy",
+      "files": [
+        "src/recording-policy.ts",
+        "test/fixtures/macos-facetime-notification.json"
+      ],
+      "test": "test/doctor-and-auth.test.ts"
     }
   ]
 }

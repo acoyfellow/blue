@@ -1,5 +1,7 @@
 # blue
 
+![acoyfellow/blue architecture](assets/blue-hero.svg)
+
 **Stop building another AI app. Make your AI a Contact.**
 
 `acoyfellow/blue` turns any AI agent (Claude, Pi, Codex, OpenClaw, MCP, or custom WebSocket brain) into a native **iMessage & FaceTime Audio Contact** on your iPhone, Apple Watch, Mac, and CarPlay.
@@ -17,15 +19,16 @@ git clone https://github.com/acoyfellow/blue.git && cd blue
 ./scripts/setup.sh
 ```
 
-Then verify all **23 Spock Golden Paths** (`spock.json`):
+Then verify all **26 Spock Golden Paths** (`spock.json`):
 
 ```bash
-bun run scripts/verify-golden-paths.ts
+bun run verify
+bun run doctor
 ```
 
 ---
 
-## What Blue Does (23 Verified Golden Paths)
+## What Blue Does (26 Verified Golden Paths)
 
 | Layer | Capabilities (`spock.json`) |
 | --- | --- |

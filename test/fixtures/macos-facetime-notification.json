@@ -1,0 +1,16 @@
+{
+  "platform": "macOS 15.6.1",
+  "surface": "NotificationCenter FaceTime Incoming Call",
+  "cards": [
+    {
+      "cardId": "card-1",
+      "texts": ["FaceTime Audio", "+1 (215) 260-1407", "Incoming Call"],
+      "actionLabel": "Accept"
+    },
+    {
+      "cardId": "card-spoof",
+      "texts": ["FaceTime Audio", "Jordan Coeyman", "Incoming Call"],
+      "actionLabel": "Accept"
+    }
+  ]
+}
