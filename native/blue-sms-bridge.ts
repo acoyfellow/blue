@@ -99,6 +99,8 @@ async function injectToMyAx(sessionId: string, rowid: number, sender: string, te
   console.log(JSON.stringify({ event: "sms_injected", rowid, sessionId, status: res.status, text: text.slice(0, 80), ts: new Date().toISOString() }));
 }
 
+let lastInboundAt = 0;
+
 async function handleInbound(rowid: number, sender: string, body: string) {
   const cmd = parseSwitchboardCommand(body);
   if (cmd.kind === "threads") {
@@ -134,7 +136,11 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     console.log(JSON.stringify({ event: "switchboard_switch", sessionId: hit.id, name: hit.name, ts: new Date().toISOString() }));
     return;
   }
+  const now = Date.now();
+  const isRapidFollowup = now - lastInboundAt < 15_000;
+  lastInboundAt = now;
   markThreadRead();
+  if (isRapidFollowup) triggerUx(["react", "like"]);
   triggerUx(["typing", "on"]);
   await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
 }

@@ -72,46 +72,34 @@ if cmd == "typing" {
 }
 
 if cmd == "react" {
-  let map: [String: String] = [
-    "love": "Love",
-    "heart": "Love",
-    "like": "Like",
-    "thumbsup": "Like",
-    "dislike": "Dislike",
-    "laugh": "Laugh",
-    "haha": "Laugh",
-    "emphasis": "Emphasis",
-    "question": "Question"
+  let keyMap: [String: String] = [
+    "love": "1", "heart": "1",
+    "like": "2", "thumbsup": "2",
+    "dislike": "3", "thumbsdown": "3",
+    "laugh": "4", "haha": "4",
+    "emphasis": "5", "excl": "5",
+    "question": "6"
   ]
-  guard let targetName = map[arg] else {
+  guard let digit = keyMap[arg] else {
     fputs("{\"event\":\"react_error\",\"error\":\"unknown reaction: \(arg)\"}\n", stderr)
     exit(2)
   }
-
-  let bubbles = findElements(root: mainWin) { _, role, label in
-    (role == "AXGroup" || role == "AXTextArea" || role == "AXStaticText") &&
-    (label.localizedCaseInsensitiveContains("Balloon") || label.localizedCaseInsensitiveContains("Your iMessage") || label.localizedCaseInsensitiveContains("iMessage"))
-  }
-  guard let latest = bubbles.last else {
-    fputs("{\"event\":\"react_error\",\"error\":\"no message bubble found\"}\n", stderr)
-    exit(1)
-  }
-  app.activate()
-  usleep(150_000)
-  let menuErr = AXUIElementPerformAction(latest, kAXShowMenuAction as CFString)
-  usleep(350_000)
-
-  let buttons = findElements(root: mainWin, maxDepth: 18) { _, role, label in
-    (role == "AXButton" || role == "AXMenuItem") && label.localizedCaseInsensitiveContains(targetName)
-  }
-  if let btn = buttons.first {
-    let err = AXUIElementPerformAction(btn, kAXPressAction as CFString)
-    print("{\"event\":\"tapback_sent\",\"reaction\":\"\(targetName)\",\"menuErr\":\(menuErr.rawValue),\"pressErr\":\(err.rawValue)}")
-    exit(err == .success ? 0 : 1)
-  } else {
-    fputs("{\"event\":\"react_error\",\"error\":\"tapback button not found\",\"target\":\"\(targetName)\",\"menuErr\":\(menuErr.rawValue)}\n", stderr)
-    exit(1)
-  }
+  let script = """
+  tell application "Messages" to activate
+  delay 0.25
+  tell application "System Events" to tell process "Messages"
+    keystroke "t" using command down
+    delay 0.45
+    keystroke "\(digit)"
+  end tell
+  """
+  let proc = Process()
+  proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+  proc.arguments = ["-e", script]
+  try? proc.run()
+  proc.waitUntilExit()
+  print("{\"event\":\"tapback_sent\",\"reaction\":\"\(arg)\",\"key\":\"\(digit)\",\"exitCode\":\(proc.terminationStatus)}")
+  exit(proc.terminationStatus)
 }
 
 fputs("Unknown command: \(cmd)\n", stderr)
