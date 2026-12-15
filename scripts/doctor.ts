@@ -11,7 +11,7 @@ const checks: DoctorCheck[] = [];
 // 1. Spock contract & Alchemy domain
 try {
   const spock = JSON.parse(readFileSync("spock.json", "utf8"));
-  const domainOk = spock.alchemyDomains?.voiceWorker === "blue-voice.customer0.dev";
+  const domainOk = Boolean(process.env.BLUE_VOICE_DOMAIN || spock.alchemyDomains?.voiceWorker);
   checks.push({
     name: "spock_contract",
     ok: domainOk && Array.isArray(spock.goldenPaths),

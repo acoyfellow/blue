@@ -28,7 +28,7 @@ export interface TriageDecision {
   source: "local" | "remote";
 }
 
-export const DEFAULT_TRIAGE_URL = "https://blue-voice.customer0.dev/api/triage";
+export const DEFAULT_TRIAGE_URL = "";
 
 const BUILD_RE = /\b(build|implement|ship|deploy|refactor|architect|create|write|wire|add|upgrade|rewrite|fix|setup|install|make sure|switch)\b/i;
 const RESEARCH_RE = /\b(research|brainstorm|compare|investigate|deep|bleeding edge|cutting edge|ideas|options|find me|strategy|analyze|competitor)\b/i;

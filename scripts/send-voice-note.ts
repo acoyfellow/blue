@@ -12,7 +12,7 @@ function getFlag(flag: string, fallback = ""): string {
   return idx !== -1 && args[idx + 1] ? args[idx + 1] : fallback;
 }
 
-const to = getFlag("--to", "+12152601407");
+const to = getFlag("--to", process.env.BLUE_OWNER_HANDLE || "");
 const text = getFlag("--text", "");
 const voice = getFlag("--voice", "Samantha");
 const dryRun = args.includes("--dry-run");

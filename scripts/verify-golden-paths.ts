@@ -18,8 +18,9 @@ for (const gp of spock.goldenPaths) {
   if (gp.test && !existsSync(gp.test)) missing.push(`${gp.id}: missing test ${gp.test}`);
 }
 
-if (spock.alchemyDomains?.voiceWorker !== "blue-voice.customer0.dev") {
-  missing.push("alchemyDomains.voiceWorker must be blue-voice.customer0.dev");
+const domain = process.env.BLUE_VOICE_DOMAIN || spock.alchemyDomains?.voiceWorker || "";
+if (!domain) {
+  missing.push("alchemyDomains.voiceWorker or BLUE_VOICE_DOMAIN must be set");
 }
 
 if (missing.length > 0) {

@@ -2,7 +2,7 @@
   "schema": "spock.golden-paths.v1",
   "repo": "acoyfellow/blue",
   "alchemyDomains": {
-    "voiceWorker": "blue-voice.customer0.dev"
+    "voiceWorker": "${BLUE_VOICE_DOMAIN:-blue-voice.example.com}"
   },
   "securityInvariants": [
     "Zero Twilio or third-party telephony relay",
