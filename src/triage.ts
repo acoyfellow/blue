@@ -146,7 +146,10 @@ export async function triageMessage(text: string, opts?: { remoteUrl?: string; t
     const timer = setTimeout(() => ctrl.abort(), opts?.timeoutMs ?? 900);
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(process.env.BLUE_VOICE_TOKEN ? { Authorization: `Bearer ${process.env.BLUE_VOICE_TOKEN}` } : {}),
+      },
       body: JSON.stringify({ text }),
       signal: ctrl.signal,
     });
