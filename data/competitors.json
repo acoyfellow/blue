@@ -1,0 +1,96 @@
+{
+  "updatedAt": "2026-12-15T08:45:00Z",
+  "purpose": "Ongoing competitive landscape & idea-mining catalog for acoyfellow/blue + acoyfellow/hand",
+  "competitors": [
+    {
+      "repo": "kingbootoshi/facetime-bridge",
+      "url": "https://github.com/kingbootoshi/facetime-bridge",
+      "category": "facetime-voice",
+      "stack": "Swift + Bun + BlackHole 2ch/16ch + Chromium MediaStream",
+      "notableIdeas": [
+        "Fail-closed read-only doctor CLI (adopted in GP-24)",
+        "Strict E.164 caller authority bound to action-owning AX card + AMBIGUOUS_ACTION (adopted in GP-25)",
+        "Recorded macOS AX observation fixtures (adopted in GP-26)",
+        "Opt-in-only local call recording (adopted in GP-26)"
+      ],
+      "blueAdvantage": "Zero Chrome tab (native Swift BlueAudioBridge.app), custom 4-device 1-way HAL driver, full iMessage + Ambient + Multi-Agent"
+    },
+    {
+      "repo": "DATA-158/data-facetime-voice",
+      "url": "https://github.com/DATA-158/data-facetime-voice",
+      "category": "facetime-voice",
+      "stack": "macOS FaceTime Audio + local Whisper STT + streaming TTS + launchd",
+      "notableIdeas": [
+        "Warm LLM worker pre-warming to minimize first-word latency",
+        "launchd-supervised realtime voice pipeline"
+      ],
+      "blueAdvantage": "Direct Cloudflare Workers AI Flux+Aura-2 WS + 1-way HAL + iMessage dual-channel cards"
+    },
+    {
+      "repo": "kakarot0105/mac-picks-up",
+      "url": "https://github.com/kakarot0105/mac-picks-up",
+      "category": "facetime-voice",
+      "stack": "macOS FaceTime + Claude Code + Gemini Live or local Whisper/Gemma/Kokoro",
+      "notableIdeas": [
+        "100% free/offline on-Mac voice fallback (Whisper + Gemma + Kokoro)"
+      ],
+      "blueAdvantage": "Harness-agnostic (works with any MCP/WS brain), Ambient wake-latch, multi-agent conference"
+    },
+    {
+      "repo": "thenavidm/imessage-mcp-cli",
+      "url": "https://github.com/thenavidm/imessage-mcp-cli",
+      "category": "imessage-mcp",
+      "stack": "macOS chat.db MCP + CLI",
+      "notableIdeas": [
+        "Restart-resilient inbox cursor",
+        "Full-history search + contact lookup",
+        "Delivery confirmation + voice-note transcription"
+      ],
+      "blueAdvantage": "Full native Messages UX (Read, typing heartbeat, Tapbacks, Cmd+R replies, Retina cards, .vcf/.ics, FaceTime)"
+    },
+    {
+      "repo": "adelaidasofia/imessage-mcp",
+      "url": "https://github.com/adelaidasofia/imessage-mcp",
+      "category": "imessage-mcp",
+      "stack": "macOS chat.db MCP for Claude Code",
+      "notableIdeas": [
+        "FTS5 full-text search index over chat.db",
+        "Draft + confirm send gate",
+        "Vault auto-export"
+      ],
+      "blueAdvantage": "Live 2-way daemon + System-1 triage + Tapback control plane + Voice"
+    },
+    {
+      "repo": "tarun101/imessage-mcp",
+      "url": "https://github.com/tarun101/imessage-mcp",
+      "category": "imessage-mcp",
+      "stack": "Local-first macOS Messages MCP",
+      "notableIdeas": [
+        "Explicit recipient allowlist",
+        "Append-only outbound audit log",
+        "Opt-in send gating"
+      ],
+      "blueAdvantage": "Owner-locked single-handle bridge + self-healing imagent watchdog + 26 Spock golden paths"
+    },
+    {
+      "repo": "tszaks/imessage-mcp",
+      "url": "https://github.com/tszaks/imessage-mcp",
+      "category": "imessage-mcp",
+      "stack": "macOS chat.db MCP",
+      "notableIdeas": [
+        "Photo attachment support + confirmation gates"
+      ],
+      "blueAdvantage": "Sandboxed ~/Pictures/blue-outbox/ delivery verified across Image, Video, Audio, .vcf, .ics"
+    },
+    {
+      "repo": "JosssphZhou/poki",
+      "url": "https://github.com/JosssphZhou/poki",
+      "category": "ios-device-agent",
+      "stack": "iPhone screen-seeing agent + BlueBubbles/Photon iMessage channel",
+      "notableIdeas": [
+        "Unified iMessage channel + real iPhone UI control"
+      ],
+      "blueAdvantage": "We own both layers cleanly: acoyfellow/blue (zero-BlueBubbles native Mac) + acoyfellow/hand (direct USB iOS AX)"
+    }
+  ]
+}
