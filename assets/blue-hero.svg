@@ -21,7 +21,7 @@
   <text x="480" y="174" text-anchor="middle" font-family="Menlo, monospace" font-size="12" fill="#a5b4fc">BlueAudio.driver + Swift Bridge</text>
   <rect x="686" y="114" width="230" height="84" rx="14" fill="#0f172a" stroke="#22c55e" stroke-width="1.5"/>
   <text x="801" y="148" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="16" font-weight="600" fill="#f8fafc">Any AI Harness</text>
-  <text x="801" y="174" text-anchor="middle" font-family="Menlo, monospace" font-size="12" fill="#4ade80">Claude • Pi • Codex • OpenClaw • MCP</text>
+  <text x="801" y="174" text-anchor="middle" font-family="Menlo, monospace" font-size="12" fill="#4ade80">Claude • Pi • ChatGPT • OpenClaw • MCP</text>
   <line x1="274" y1="156" x2="365" y2="156" stroke="url(#accent)" stroke-width="3"/>
   <line x1="595" y1="156" x2="686" y2="156" stroke="url(#accent)" stroke-width="3"/>
 </svg>

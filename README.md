@@ -4,7 +4,7 @@
 
 **Stop building another AI app. Make your AI a Contact.**
 
-`acoyfellow/blue` turns **any** AI agent — Claude Code, Pi, Codex, OpenClaw, Cursor, or any custom MCP / WebSocket / Webhook brain — into a native **iMessage & FaceTime Audio Contact** on your iPhone, Apple Watch, Mac, and CarPlay.
+`acoyfellow/blue` turns **any** AI agent — Claude Code, Pi, ChatGPT / Codex, OpenClaw, or any custom MCP / WebSocket / Webhook brain — into a native **iMessage & FaceTime Audio Contact** on your iPhone, Apple Watch, Mac, and CarPlay.
 
 - **Zero Twilio. Zero SIM cards. Zero Chrome tabs. Zero SIP disable.**
 - **Zero extra hardware required:** Give your agent a dedicated free Apple ID signed into Messages & FaceTime on any Mac you already own.
@@ -32,7 +32,7 @@ bun run scripts/cli.ts demo
 ## Connect Any Harness (30 Seconds)
 
 - **Claude Code:** `claude mcp add blue -- bun run /path/to/blue/src/index.ts`
-- **Pi / Codex / Cursor / OpenClaw:** Add `bun run /path/to/blue/src/index.ts` as a stdio MCP server (see [`docs/harnesses.md`](docs/harnesses.md)).
+- **Pi / ChatGPT / OpenClaw:** Add `bun run /path/to/blue/src/index.ts` as a stdio MCP server (see [`docs/harnesses.md`](docs/harnesses.md)).
 - **Any CLI or HTTP Brain:** Set `BLUE_SMS_CMD="claude -p"` or `BLUE_SMS_WEBHOOK_URL="http://localhost:8787/sms"`.
 - **Any Realtime Voice Brain:** Set `BLUE_VOICE_WS_URL="wss://your-voice-server.example.com/ws"` (OpenAI Realtime, Gemini Live, Cloudflare Workers AI, or local Whisper + Kokoro).
 - **Optional Fast Edge Triage:** Set `BLUE_TRIAGE_URL` (falls back to `<1ms` local complexity/urgency classifier).

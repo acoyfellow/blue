@@ -11,7 +11,7 @@ Or pipe inbound iMessages directly into Claude Code:
 BLUE_SMS_CMD="claude -p" bun run native/blue-sms-bridge.ts
 ```
 
-## Pi / Codex / Cursor
+## Pi / ChatGPT (Codex) / Any MCP Client
 Add Blue as a standard stdio MCP server:
 ```json
 {
