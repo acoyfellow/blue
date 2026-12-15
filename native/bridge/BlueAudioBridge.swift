@@ -251,6 +251,26 @@ guard let outDev = allAudioDevices().first(where: { deviceString($0, kAudioObjec
 let fillerClips = loadFillerClips(dir: fillersDir)
 let bluePlayer = BluePlayer(outUid: outUid, fillers: fillerClips)
 let urlSession = URLSession(configuration: .default)
+let stateLock = NSLock()
+var latestInterimText = ""
+var lastEndOfSpeechAt: Date? = nil
+var turnSeq = 0
+
+func computeEndpointDelaySec(_ interim: String) -> TimeInterval {
+    let trimmed = interim.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return 0.70 }
+    let lower = trimmed.lowercased()
+    let continuations = ["and", "but", "so", "um", "uh", "umm", "uhh", "like", "or", "because", "well", "if", "when", "that", "to", "for", "with", "about"]
+    let words = lower.split(whereSeparator: { $0.isWhitespace || $0 == "," })
+    if let last = words.last, continuations.contains(String(last)) {
+        return 1.60
+    }
+    if (trimmed.hasSuffix("?") || trimmed.hasSuffix(".") || trimmed.hasSuffix("!")) && words.count >= 2 {
+        return 0.35
+    }
+    return 0.70
+}
+
 let wsLock = NSLock()
 var currentWs: URLSessionWebSocketTask?
 
@@ -301,13 +321,27 @@ func receiveLoop(_ task: URLSessionWebSocketTask) {
         case .success(let msg):
             switch msg {
             case .data(let audioData):
-                emitJson(["event": "rx_audio", "bytes": audioData.count, "sessionId": sessionId])
+                stateLock.lock()
+                var ttfaMs: Int? = nil
+                if let eos = lastEndOfSpeechAt {
+                    ttfaMs = Int(Date().timeIntervalSince(eos) * 1000)
+                    lastEndOfSpeechAt = nil
+                }
+                let tSeq = turnSeq
+                stateLock.unlock()
+                var rxLog: [String: Any] = ["event": "rx_audio", "bytes": audioData.count, "sessionId": sessionId, "turn": tSeq]
+                if let ms = ttfaMs { rxLog["ttfaMs"] = ms }
+                emitJson(rxLog, auditPath: ttfaMs != nil ? auditPath : nil)
                 bluePlayer.enqueue(data: audioData)
             case .string(let text):
                 if let d = text.data(using: .utf8),
                    let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
                     let typ = obj["type"] as? String ?? ""
-                    if typ == "barge_in" || typ == "interrupt" {
+                    if typ == "transcript_interim", let txt = obj["text"] as? String {
+                        stateLock.lock()
+                        latestInterimText = txt
+                        stateLock.unlock()
+                    } else if typ == "barge_in" || typ == "interrupt" {
                         bluePlayer.stop()
                     } else if typ == "status", let st = obj["status"] as? String {
                         if st == "thinking" {
@@ -416,9 +450,21 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
                 isSpeaking = true
                 sendJSON(["type": "start_of_speech"])
             }
-        } else if isSpeaking && now.timeIntervalSince(lastSpeechAt) > 0.7 {
-            isSpeaking = false
-            sendJSON(["type": "end_of_speech"])
+        } else if isSpeaking {
+            stateLock.lock()
+            let delaySec = computeEndpointDelaySec(latestInterimText)
+            stateLock.unlock()
+            if now.timeIntervalSince(lastSpeechAt) > delaySec {
+                isSpeaking = false
+                stateLock.lock()
+                lastEndOfSpeechAt = now
+                turnSeq += 1
+                let usedInterim = latestInterimText
+                latestInterimText = ""
+                stateLock.unlock()
+                emitJson(["event": "semantic_eos", "delayMs": Int(delaySec * 1000), "interim": usedInterim])
+                sendJSON(["type": "end_of_speech"])
+            }
         }
     }
 

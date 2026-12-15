@@ -132,23 +132,41 @@ const db = new Database(CHAT_DB, { readonly: true });
 let lastRowId = (db.query("SELECT COALESCE(MAX(ROWID), 0) AS m FROM message").get() as { m: number }).m;
 console.log(JSON.stringify({ event: "sms_bridge_started", lastRowId, owner: OWNER, sessionId: getSessionId(), ts: new Date().toISOString() }));
 
+const AGENT_NAME = (process.env.BLUE_AGENT_NAME || "blue").toLowerCase();
+const MAX_GROUP_HOPS = Number(process.env.BLUE_MAX_HOPS || "2");
+const groupHops = new Map<string, number>();
+
 const query = db.query(`
-  SELECT m.ROWID as rowid, m.text as text, m.attributedBody as attributedBody, h.id as sender
+  SELECT m.ROWID as rowid, m.text as text, m.attributedBody as attributedBody, h.id as sender,
+         c.style as chat_style, c.chat_identifier as chat_id
   FROM message m
   LEFT JOIN handle h ON m.handle_id = h.ROWID
+  LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+  LEFT JOIN chat c ON c.ROWID = cmj.chat_id
   WHERE m.ROWID > ? AND m.is_from_me = 0
   ORDER BY m.ROWID ASC
 `);
 
 setInterval(async () => {
   try {
-    const rows = query.all(lastRowId) as Array<{ rowid: number; text: string | null; attributedBody: Uint8Array | null; sender: string | null }>;
+    const rows = query.all(lastRowId) as Array<{ rowid: number; text: string | null; attributedBody: Uint8Array | null; sender: string | null; chat_style: number | null; chat_id: string | null }>;
     for (const r of rows) {
       lastRowId = Math.max(lastRowId, r.rowid);
       const sender = (r.sender || "").trim();
-      if (!sender.includes(OWNER.replace(/^\+1/, ""))) continue;
       const body = (r.text || "").trim() || decodeAttributedBody(r.attributedBody);
       if (!body) continue;
+      const isGroup = r.chat_style === 43;
+      const isOwner = sender.includes(OWNER.replace(/^\+1/, ""));
+      if (!isGroup && !isOwner) continue;
+      if (isGroup) {
+        const cid = r.chat_id || "group";
+        if (isOwner) groupHops.set(cid, 0);
+        const mentioned = new RegExp(`(@${AGENT_NAME}|@all)\b`, "i").test(body);
+        if (!mentioned) continue;
+        const hops = groupHops.get(cid) ?? 0;
+        if (!isOwner && hops >= MAX_GROUP_HOPS) continue;
+        if (!isOwner) groupHops.set(cid, hops + 1);
+      }
       await handleInbound(r.rowid, sender, body);
     }
   } catch (err) {
