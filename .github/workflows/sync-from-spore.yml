@@ -1,0 +1,20 @@
+name: Sync main from Spore
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spore-sync-main
+  cancel-in-progress: false
+
+jobs:
+  pull-trunk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull Spore main into GitHub main
+        run: |
+          git init --bare /tmp/spore-mirror.git
+          git -C /tmp/spore-mirror.git fetch "https://spore.customer0.dev/acoyfellow/blue.git" refs/heads/main:refs/heads/main
+          git -C /tmp/spore-mirror.git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" refs/heads/main:refs/heads/main
