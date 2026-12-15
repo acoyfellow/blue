@@ -65,6 +65,16 @@ function decodeAttributedBody(buf: Uint8Array | null): string {
   return m ? m[0].replace(/^\+/, "").trim() : "";
 }
 
+function markThreadRead() {
+  try {
+    Bun.spawn([
+      "osascript",
+      "-e",
+      'tell application "Messages" to activate\ntell application "System Events" to tell process "Messages" to click menu item "Mark as Read" of menu "Conversation" of menu bar 1',
+    ], { stdout: "ignore", stderr: "ignore" });
+  } catch {}
+}
+
 function triggerUx(args: string[]) {
   const bin = join(homedir(), "blue/native/blue-ux");
   if (!existsSync(bin)) return;
@@ -124,6 +134,7 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     console.log(JSON.stringify({ event: "switchboard_switch", sessionId: hit.id, name: hit.name, ts: new Date().toISOString() }));
     return;
   }
+  markThreadRead();
   triggerUx(["typing", "on"]);
   await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
 }
