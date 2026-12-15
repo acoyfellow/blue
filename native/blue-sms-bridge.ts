@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { parseSwitchboardCommand, matchSession, formatThreadsList, type SessionSummary } from "../src/switchboard";
+import { classifyReaction } from "../src/reaction-classifier";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
 const MYAX_HOST = process.env.BLUE_MYAX_HOST || "my.ax.cloudflare.dev";
@@ -155,7 +156,8 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     return;
   }
   markThreadRead();
-  triggerUx(["react", "like"]);
+  const reaction = classifyReaction(cmd.text);
+  triggerUx(["react", reaction]);
   setTimeout(() => triggerUx(["typing", "on"]), 900);
   scheduleSlowTurnAck(rowid);
   await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
