@@ -548,7 +548,7 @@ static OSStatus BA_DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID obj
     Float32* buf = (Float32*)mainBuf;
     if (op == kAudioServerPlugInIOOperationWriteMix && !dev->isInput) {
         /* Smart cross-route on Blue Out: FaceTime/avconferenced -> gRingHear (Blue Tap), Chrome/other -> gRingSpeak (Blue Mic)! */
-        BlueRing* target = (clientIsFaceTime(cid)) ? &gRingHear : dev->ring;
+        (void)cid; BlueRing* target = dev->ring; /* strict 1-way: routing done by BlueChromeRouter process tap */
         blue_fifo_write(target, buf, frames);
     } else if (op == kAudioServerPlugInIOOperationReadInput && dev->isInput) {
         blue_fifo_read(dev->ring, buf, frames);
