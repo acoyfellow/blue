@@ -2,7 +2,9 @@
 
 > **Your own auditable personal agent phone line — FaceTime Audio + iMessage + MMS/Audio/Video — wired straight to your AI agent with zero Twilio, zero Chrome tabs, and zero SIP disable.**
 
-`blue` turns any spare Mac signed into a dedicated Apple ID into a real, full-duplex voice & messaging bridge for your personal AI agent. Call it via FaceTime Audio from your iPhone, text it blue bubbles (including images, audio clips, and videos), switch between live agent threads by SMS, and audit every single call and message locally.
+**No extra hardware required. No Twilio. No SIM card. No monthly phone plan.**
+
+The whole trick is simply a **free dedicated second Apple ID** (e.g. `agent@yourdomain.com`) signed into `Messages.app` and `FaceTime.app` — running on any Mac you already own (or in a separate macOS user account on your daily Mac so your personal iMessage stays untouched). Call it via FaceTime Audio from your iPhone, text it blue bubbles (including images, audio clips, and videos), switch between live agent threads by SMS, and audit every single call and message locally.
 
 ---
 

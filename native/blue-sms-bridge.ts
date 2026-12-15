@@ -5,6 +5,7 @@ import { join, dirname } from "node:path";
 import { parseSwitchboardCommand, matchSession, formatThreadsList, type SessionSummary } from "../src/switchboard";
 import { classifyReaction } from "../src/reaction-classifier";
 import { extractSharedUrl } from "../src/url-share";
+import { pickSlowAck } from "../src/slow-ack";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
 const MYAX_HOST = process.env.BLUE_MYAX_HOST || "my.ax.cloudflare.dev";
@@ -79,6 +80,7 @@ function markThreadRead() {
 
 const SLOW_ACK_MS = Number(process.env.BLUE_SLOW_ACK_MS || "10000");
 let pendingAckTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSlowAckIdx: number | undefined = undefined;
 
 function scheduleSlowTurnAck(inboundRowId: number) {
   if (pendingAckTimer) clearTimeout(pendingAckTimer);
@@ -88,7 +90,9 @@ function scheduleSlowTurnAck(inboundRowId: number) {
       const replied = db.query("SELECT 1 FROM message WHERE ROWID > ? AND is_from_me = 1 AND COALESCE(associated_message_type, 0) = 0 LIMIT 1").get(inboundRowId);
       if (replied) return;
       triggerUx(["typing", "off"]);
-      sendSmsReply(OWNER, "On it — digging in (taking >10s), I'll drop the result here as soon as it's ready.");
+      const ack = pickSlowAck(lastSlowAckIdx);
+      lastSlowAckIdx = ack.index;
+      sendSmsReply(OWNER, ack.text);
       setTimeout(() => triggerUx(["typing", "on"]), 600);
       console.log(JSON.stringify({ event: "slow_turn_ack_sent", inboundRowId, ts: new Date().toISOString() }));
     } catch {}
