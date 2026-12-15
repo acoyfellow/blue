@@ -6,6 +6,7 @@ import { parseSwitchboardCommand, matchSession, formatThreadsList, type SessionS
 import { classifyReaction } from "../src/reaction-classifier";
 import { extractSharedUrl } from "../src/url-share";
 import { pickSlowAck } from "../src/slow-ack";
+import { parseGroupConcierge, formatGroupCatchupPrompt } from "../src/group-concierge";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
 const MYAX_HOST = process.env.BLUE_MYAX_HOST || "my.ax.cloudflare.dev";
