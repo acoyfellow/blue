@@ -15,60 +15,108 @@
     {
       "id": "gp-01-hal-audio-driver",
       "name": "4-Device 1-Way Lock-Free FIFO HAL Audio Driver",
-      "files": ["native/blue-audio/BlueAudio.c", "native/blue-audio/ring.h"],
+      "files": [
+        "native/blue-audio/BlueAudio.c",
+        "native/blue-audio/ring.h"
+      ],
       "verify": "Strict 1-way Blue Out -> Blue Mic and Blue Ear -> Blue Tap with zero cross-route mirroring"
     },
     {
       "id": "gp-02-zero-chrome-direct-ws-voice",
       "name": "Zero-Chrome Direct WebSocket Voice + Fillers + Semantic Turn-Taking",
-      "files": ["native/bridge/BlueAudioBridge.swift", "native/blue-bridge-run.sh", "src/turn-taking.ts"],
+      "files": [
+        "native/bridge/BlueAudioBridge.swift",
+        "native/blue-bridge-run.sh",
+        "src/turn-taking.ts"
+      ],
       "test": "test/turn-taking.test.ts"
     },
     {
       "id": "gp-03-sms-switchboard",
       "name": "Two-Way Live SMS Switchboard + Voice Lockstep Handoff",
-      "files": ["native/blue-sms-bridge.ts", "src/switchboard.ts"],
+      "files": [
+        "native/blue-sms-bridge.ts",
+        "src/switchboard.ts"
+      ],
       "test": "test/switchboard.test.ts"
     },
     {
       "id": "gp-04-native-messages-ux",
       "name": "Native Read Receipts, Typing Bubble, Threaded Replies, 6-Emoji Classifier & Varied Slow-Ack",
-      "files": ["native/blue-ux.swift", "src/reaction-classifier.ts", "src/slow-ack.ts"],
+      "files": [
+        "native/blue-ux.swift",
+        "src/reaction-classifier.ts",
+        "src/slow-ack.ts"
+      ],
       "test": "test/reaction-classifier.test.ts"
     },
     {
       "id": "gp-05-rich-media-sandbox-outbox",
       "name": "Allowlisted Image/Video/Audio Sender (~/Pictures/blue-outbox/ Sandbox Staging)",
-      "files": ["native/blue-send-media.sh"]
+      "files": [
+        "native/blue-send-media.sh"
+      ]
     },
     {
       "id": "gp-06-ios-share-sheet-url",
       "name": "iOS Share Sheet URL Extraction & Instant TL;DR Routing",
-      "files": ["src/url-share.ts"],
+      "files": [
+        "src/url-share.ts"
+      ],
       "test": "test/url-share.test.ts"
     },
     {
       "id": "gp-07-contact-card-and-phonebook",
       "name": "Apple Contact Card (.vcf) Generator & Multi-Agent AI Phonebook",
-      "files": ["src/vcard.ts", "src/phonebook.ts", "scripts/generate-vcard.ts", "scripts/setup.sh"],
+      "files": [
+        "src/vcard.ts",
+        "src/phonebook.ts",
+        "scripts/generate-vcard.ts",
+        "scripts/setup.sh"
+      ],
       "test": "test/vcard-phonebook.test.ts"
     },
     {
       "id": "gp-08-facetime-screenshare-vision",
       "name": "FaceTime Screen-Share Co-Pilot Frame Grabber",
-      "files": ["native/blue-facetime-vision.sh"]
+      "files": [
+        "native/blue-facetime-vision.sh"
+      ]
     },
     {
       "id": "gp-09-silent-group-concierge",
       "name": "Silent-by-Default Group-Chat Concierge (@blue summarize / catchup + hop cap)",
-      "files": ["src/group-concierge.ts"],
+      "files": [
+        "src/group-concierge.ts"
+      ],
       "test": "test/group-concierge.test.ts"
     },
     {
       "id": "gp-10-mcp-server-and-apps",
       "name": "Streamable HTTP MCP Server + MCP Apps (Harness-Agnostic)",
-      "files": ["src/mcp.ts", "src/cli.ts"],
+      "files": [
+        "src/mcp.ts",
+        "src/cli.ts"
+      ],
       "test": "test/mcp.test.ts"
+    },
+    {
+      "id": "gp-11-triage-and-watchdog",
+      "name": "System-1 Complexity Triage & Self-Healing imagent Watchdog",
+      "files": [
+        "src/triage.ts",
+        "src/watchdog.ts"
+      ],
+      "test": "test/triage.test.ts"
+    },
+    {
+      "id": "gp-12-retina-visual-cards",
+      "name": "Retina Dark-Mode Terminal & PR/MR Review Card Renderer",
+      "files": [
+        "src/card-svg.ts",
+        "scripts/render-card.ts"
+      ],
+      "test": "test/card-svg.test.ts"
     }
   ]
 }

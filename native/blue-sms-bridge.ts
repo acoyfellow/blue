@@ -7,6 +7,7 @@ import { classifyReaction } from "../src/reaction-classifier";
 import { extractSharedUrl } from "../src/url-share";
 import { pickSlowAck } from "../src/slow-ack";
 import { triageMessage } from "../src/triage";
+import { evaluateImagentHealth } from "../src/watchdog";
 import { parseGroupConcierge, formatGroupCatchupPrompt } from "../src/group-concierge";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
@@ -223,3 +224,30 @@ setInterval(async () => {
     console.error(JSON.stringify({ event: "sms_poll_error", error: String(err) }));
   }
 }, 1500);
+
+// Self-healing imagent watchdog: checks every 15s for outbound messages stuck at is_sent=0 for >15s
+let lastImagentRecoveryAt = 0;
+const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1);
+setInterval(() => {
+  try {
+    const now = Date.now();
+    const recent = db.query(`
+      SELECT ROWID as rowid, is_sent as isSent, date as rawDate
+      FROM message
+      WHERE is_from_me = 1 AND COALESCE(associated_message_type, 0) = 0
+      ORDER BY ROWID DESC LIMIT 5
+    `).all() as Array<{ rowid: number; isSent: number; rawDate: number }>;
+    const rows = recent
+      .map((r) => {
+        const tsMs = APPLE_EPOCH_MS + Math.floor(r.rawDate / 1e6);
+        return { rowid: r.rowid, isSent: r.isSent, ageMs: Math.max(0, now - tsMs) };
+      })
+      .filter((r) => r.ageMs < 120_000);
+    const decision = evaluateImagentHealth(rows, { stallThresholdMs: 15_000, cooldownMs: 60_000, lastRecoveryAt: lastImagentRecoveryAt, now });
+    if (decision.shouldRecover) {
+      lastImagentRecoveryAt = now;
+      Bun.spawnSync(["killall", "imagent"]);
+      console.log(JSON.stringify({ event: "imagent_watchdog_recovered", stuckRowIds: decision.stuckRowIds, ts: new Date().toISOString() }));
+    }
+  } catch {}
+}, 15_000);
