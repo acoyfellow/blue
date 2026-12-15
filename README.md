@@ -76,6 +76,51 @@ bun run src/cli.ts mcp --http --port 8791
 
 ---
 
+## Connect Any Agent Harness
+
+`blue` has **zero vendor lock-in** — it is a standalone MCP server + native macOS audio/iMessage bridge that plugs into any agent harness:
+
+### 1. Any MCP Client (Claude Desktop, Cursor, Windsurf, Pi, custom agents)
+```json
+{
+  "mcpServers": {
+    "blue": {
+      "command": "bun",
+      "args": ["run", "/path/to/blue/src/cli.ts", "mcp"],
+      "env": {
+        "BLUE_OWNERS": "+15551234567"
+      }
+    }
+  }
+}
+```
+Or run over Streamable HTTP MCP with Bearer auth:
+```bash
+BLUE_OWNERS="+15551234567" BLUE_MCP_TOKEN="secret" bun run src/cli.ts mcp --http --port 8791
+```
+
+### 2. Any Voice Brain (WebSocket PCM-in / MP3-or-WAV-out)
+```bash
+BLUE_VOICE_WS_URL="wss://your-agent.example.com/voice" \
+BLUE_VOICE_TOKEN="your-bearer-token" \
+open native/BlueAudioBridge.app
+```
+
+### 3. Any CLI / Webhook SMS Brain
+- **Stdin/stdout CLI hook:** `BLUE_BRAIN_CMD="python3 my_agent.py"`
+- **HTTP webhook:** `BLUE_WEBHOOK_URL="https://your-agent.example.com/sms"`
+- **Optional `my.ax` adapter:** `BLUE_MYAX_HOST="my.ax.cloudflare.dev"` (uses `cloudflared access token`)
+
+### 4. Native Messages UX (`blue-ux`)
+```bash
+./native/blue-ux typing on          # show live "..." typing bubble
+./native/blue-ux typing off         # clear typing bubble
+./native/blue-ux reply "On it!"     # native inline threaded reply (Cmd+R)
+./native/blue-ux react like         # native Tapback reaction (Cmd+T + 1..6)
+```
+
+---
+
 ## License
 
 MIT

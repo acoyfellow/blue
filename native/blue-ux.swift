@@ -8,7 +8,7 @@ import AppKit
 import Foundation
 
 guard CommandLine.arguments.count >= 3 else {
-  fputs("Usage: blue-ux <typing on|off | react love|like|dislike|laugh|emphasis|question>\n", stderr)
+  fputs("Usage: blue-ux <typing on|off | reply <text> | react love|like|dislike|laugh|emphasis|question>\n", stderr)
   exit(2)
 }
 
@@ -69,6 +69,35 @@ if cmd == "typing" {
     print("{\"event\":\"typing_indicator\",\"state\":\"off\",\"err\":\(err.rawValue)}")
   }
   exit(0)
+}
+
+if cmd == "reply" {
+  let msg = CommandLine.arguments.dropFirst(2).joined(separator: " ")
+  guard !msg.isEmpty else {
+    fputs("{\"event\":\"reply_error\",\"error\":\"empty reply text\"}\n", stderr)
+    exit(2)
+  }
+  let pb = NSPasteboard.general
+  pb.clearContents()
+  pb.setString(msg, forType: .string)
+  let script = """
+  tell application "Messages" to activate
+  delay 0.25
+  tell application "System Events" to tell process "Messages"
+    keystroke "r" using command down
+    delay 0.45
+    keystroke "v" using command down
+    delay 0.15
+    key code 36
+  end tell
+  """
+  let proc = Process()
+  proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+  proc.arguments = ["-e", script]
+  try? proc.run()
+  proc.waitUntilExit()
+  print("{\"event\":\"threaded_reply_sent\",\"exitCode\":\(proc.terminationStatus)}")
+  exit(proc.terminationStatus)
 }
 
 if cmd == "react" {
