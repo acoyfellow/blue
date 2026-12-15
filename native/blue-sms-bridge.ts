@@ -9,6 +9,9 @@ import { pickSlowAck } from "../src/slow-ack";
 import { triageMessage } from "../src/triage";
 import { evaluateImagentHealth } from "../src/watchdog";
 import { applyConferenceMutation, parseConferenceCommand, type ConferenceState } from "../src/conference";
+import { classifyInboundTapback, normalizeTargetGuid } from "../src/tapback-control";
+import { classifyInboundAttachment, formatInboundMediaContext } from "../src/inbound-media";
+import { TriageAckTracker } from "../src/ack-cleanup";
 import { parseGroupConcierge, formatGroupCatchupPrompt } from "../src/group-concierge";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
@@ -87,6 +90,30 @@ let pendingAckTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSlowAckIdx: number | undefined = undefined;
 
 
+
+function readInboundAttachments(rowid: number) {
+  try {
+    const rows = db.query(`
+      SELECT a.filename, a.mime_type, a.total_bytes
+      FROM message_attachment_join maj
+      JOIN attachment a ON a.ROWID = maj.attachment_id
+      WHERE maj.message_id = ?
+    `).all(rowid) as Array<{ filename: string; mime_type: string; total_bytes: number }>;
+    return rows.filter((r) => r.filename).map((r) => classifyInboundAttachment(r.filename, r.mime_type || "", r.total_bytes || 0));
+  } catch {
+    return [];
+  }
+}
+
+function readMessageTextByGuid(guid: string): string {
+  try {
+    const row = db.query("SELECT text FROM message WHERE guid = ? LIMIT 1").get(guid) as { text: string | null } | null;
+    return row?.text || "";
+  } catch {
+    return "";
+  }
+}
+
 const CONF_PATH = join(homedir(), ".config/blue/conference.json");
 function loadConference(): ConferenceState {
   try {
@@ -104,6 +131,7 @@ function saveConference(state: ConferenceState) {
 }
 
 function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, customText?: string) {
+  ackTracker.schedule(inboundRowId);
   if (pendingAckTimer) clearTimeout(pendingAckTimer);
   pendingAckTimer = setTimeout(() => {
     pendingAckTimer = null;
@@ -269,3 +297,28 @@ setInterval(() => {
     }
   } catch {}
 }, 15_000);
+
+let lastTapbackRowId = lastRowId;
+setInterval(async () => {
+  try {
+    const tRows = db.query(`
+      SELECT m.ROWID, m.associated_message_type, m.associated_message_guid
+      FROM message m
+      JOIN handle h ON m.handle_id = h.ROWID
+      WHERE m.ROWID > ? AND m.is_from_me = 0
+        AND h.id = ?
+        AND m.associated_message_type BETWEEN 2000 AND 2005
+      ORDER BY m.ROWID ASC
+    `).all(lastTapbackRowId, OWNER) as Array<{ ROWID: number; associated_message_type: number; associated_message_guid: string }>;
+    for (const tr of tRows) {
+      lastTapbackRowId = tr.ROWID;
+      const targetGuid = normalizeTargetGuid(tr.associated_message_guid);
+      const targetText = readMessageTextByGuid(targetGuid);
+      const ev = classifyInboundTapback(tr.associated_message_type, tr.associated_message_guid, targetText);
+      console.log(JSON.stringify({ event: "inbound_tapback", rowid: tr.ROWID, action: ev.action, reaction: ev.reactionName, targetGuid, ts: new Date().toISOString() }));
+      if (ev.action !== "ignore" && ev.promptForAgent) {
+        await handleInboundMessage(tr.ROWID, ev.promptForAgent, false);
+      }
+    }
+  } catch {}
+}, 1500);

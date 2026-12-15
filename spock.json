@@ -134,6 +134,55 @@
         "scripts/blue-whisper.ts"
       ],
       "test": "test/ambient.test.ts"
+    },
+    {
+      "id": "gp-15-tapback-control-plane",
+      "name": "Inbound Tapbacks as 1-Thumb Control Plane",
+      "files": [
+        "src/tapback-control.ts"
+      ],
+      "test": "test/bleeding-edge-sms.test.ts"
+    },
+    {
+      "id": "gp-16-inbound-media-ingestion",
+      "name": "Inbound Voice Notes, Screenshots & Files (chat.db attachments)",
+      "files": [
+        "src/inbound-media.ts"
+      ],
+      "test": "test/bleeding-edge-sms.test.ts"
+    },
+    {
+      "id": "gp-17-native-og-rich-link-cards",
+      "name": "Native Apple Rich Link Preview Cards (LPLinkMetadata / OpenGraph)",
+      "files": [
+        "src/og-card.ts"
+      ],
+      "test": "test/bleeding-edge-sms.test.ts"
+    },
+    {
+      "id": "gp-18-event-to-retina-card-loop",
+      "name": "Event -> Retina Dark-Mode Card -> Tapback Loop",
+      "files": [
+        "src/event-card.ts"
+      ],
+      "test": "test/bleeding-edge-sms.test.ts"
+    },
+    {
+      "id": "gp-19-native-ics-calendar-cards",
+      "name": "Native .ics 1-Tap Apple Calendar Invite Cards",
+      "files": [
+        "src/ics.ts",
+        "scripts/generate-ics.ts"
+      ],
+      "test": "test/bleeding-edge-sms.test.ts"
+    },
+    {
+      "id": "gp-20-self-cleaning-triage-acks",
+      "name": "Self-Cleaning System-1 Triage Ack Tracker",
+      "files": [
+        "src/ack-cleanup.ts"
+      ],
+      "test": "test/bleeding-edge-sms.test.ts"
     }
   ]
 }
