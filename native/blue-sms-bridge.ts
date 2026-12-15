@@ -75,6 +75,24 @@ function markThreadRead() {
   } catch {}
 }
 
+const SLOW_ACK_MS = Number(process.env.BLUE_SLOW_ACK_MS || "10000");
+let pendingAckTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleSlowTurnAck(inboundRowId: number) {
+  if (pendingAckTimer) clearTimeout(pendingAckTimer);
+  pendingAckTimer = setTimeout(() => {
+    pendingAckTimer = null;
+    try {
+      const replied = db.query("SELECT 1 FROM message WHERE ROWID > ? AND is_from_me = 1 AND COALESCE(associated_message_type, 0) = 0 LIMIT 1").get(inboundRowId);
+      if (replied) return;
+      triggerUx(["typing", "off"]);
+      sendSmsReply(OWNER, "On it — digging in (taking >10s), I'll drop the result here as soon as it's ready.");
+      setTimeout(() => triggerUx(["typing", "on"]), 600);
+      console.log(JSON.stringify({ event: "slow_turn_ack_sent", inboundRowId, ts: new Date().toISOString() }));
+    } catch {}
+  }, SLOW_ACK_MS);
+}
+
 function triggerUx(args: string[]) {
   const bin = join(homedir(), "blue/native/blue-ux");
   if (!existsSync(bin)) return;
@@ -139,6 +157,7 @@ async function handleInbound(rowid: number, sender: string, body: string) {
   markThreadRead();
   triggerUx(["react", "like"]);
   setTimeout(() => triggerUx(["typing", "on"]), 900);
+  scheduleSlowTurnAck(rowid);
   await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
 }
 
