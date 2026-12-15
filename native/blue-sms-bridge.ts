@@ -8,6 +8,7 @@ import { extractSharedUrl } from "../src/url-share";
 import { pickSlowAck } from "../src/slow-ack";
 import { triageMessage } from "../src/triage";
 import { evaluateImagentHealth } from "../src/watchdog";
+import { applyConferenceMutation, parseConferenceCommand, type ConferenceState } from "../src/conference";
 import { parseGroupConcierge, formatGroupCatchupPrompt } from "../src/group-concierge";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
@@ -84,6 +85,23 @@ function markThreadRead() {
 const SLOW_ACK_MS = Number(process.env.BLUE_SLOW_ACK_MS || "10000");
 let pendingAckTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSlowAckIdx: number | undefined = undefined;
+
+
+const CONF_PATH = join(homedir(), ".config/blue/conference.json");
+function loadConference(): ConferenceState {
+  try {
+    if (existsSync(CONF_PATH)) {
+      const parsed = JSON.parse(readFileSync(CONF_PATH, "utf8"));
+      if (parsed && Array.isArray(parsed.participants)) return parsed;
+    }
+  } catch {}
+  return { host: "blue", participants: [] };
+}
+function saveConference(state: ConferenceState) {
+  try {
+    writeFileSync(CONF_PATH, JSON.stringify(state, null, 2));
+  } catch {}
+}
 
 function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, customText?: string) {
   if (pendingAckTimer) clearTimeout(pendingAckTimer);

@@ -117,6 +117,23 @@
         "scripts/render-card.ts"
       ],
       "test": "test/card-svg.test.ts"
+    },
+    {
+      "id": "gp-13-multi-agent-conference",
+      "name": "Zero-Extra-Apple-ID Multi-Agent Conference Roster (/join, /drop, /roster, @agent)",
+      "files": [
+        "src/conference.ts"
+      ],
+      "test": "test/conference.test.ts"
+    },
+    {
+      "id": "gp-14-ambient-wake-latch-and-whisper",
+      "name": "Ambient Blue Wake-Latch, Multi-Agent Voice Join/Leave & Proactive Whisper",
+      "files": [
+        "src/ambient.ts",
+        "scripts/blue-whisper.ts"
+      ],
+      "test": "test/ambient.test.ts"
     }
   ]
 }
