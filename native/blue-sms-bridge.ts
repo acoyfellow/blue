@@ -216,7 +216,11 @@ async function handleInbound(rowid: number, sender: string, body: string) {
   markThreadRead();
   const triage = await triageMessage(cmd.text);
   console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
-  triggerUx(["react", triage.reaction]);
+  // Only Tapback if this inbound rowid is still the exact bottom-most message in chat.db (never hit a wrong/outbound bubble)
+  const latestMsg = db.query("SELECT ROWID, is_from_me FROM message WHERE COALESCE(associated_message_type, 0) = 0 ORDER BY ROWID DESC LIMIT 1").get() as { ROWID: number; is_from_me: number } | null;
+  if (latestMsg && latestMsg.ROWID === rowid && latestMsg.is_from_me === 0) {
+    triggerUx(["react", triage.reaction]);
+  }
   setTimeout(() => triggerUx(["typing", "on"]), 900);
   scheduleSlowTurnAck(rowid, triage.ackDelayMs, triage.ackMessage);
   const shared = extractSharedUrl(cmd.text);

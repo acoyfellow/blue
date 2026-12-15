@@ -117,6 +117,8 @@ if cmd == "react" {
   tell application "Messages" to activate
   delay 0.25
   tell application "System Events" to tell process "Messages"
+    key code 53
+    delay 0.1
     keystroke "t" using command down
     delay 0.45
     keystroke "\(digit)"
