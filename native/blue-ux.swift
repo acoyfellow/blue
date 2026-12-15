@@ -21,15 +21,24 @@ guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleI
 }
 let axApp = AXUIElementCreateApplication(app.processIdentifier)
 
-func findElements(root: AXUIElement, maxDepth: Int = 22, match: (AXUIElement, String, String) -> Bool) -> [AXUIElement] {
+var winRef: CFTypeRef?
+guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &winRef) == .success,
+      let windows = winRef as? [AXUIElement], let mainWin = windows.first else {
+  fputs("{\"event\":\"ux_error\",\"error\":\"Messages.app window not found\"}\n", stderr)
+  exit(1)
+}
+
+func findElements(root: AXUIElement, maxDepth: Int = 24, match: (AXUIElement, String, String) -> Bool) -> [AXUIElement] {
   var hits: [AXUIElement] = []
   func walk(_ el: AXUIElement, _ depth: Int) {
     if depth > maxDepth { return }
     var r: CFTypeRef?; AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &r)
+    let role = r as? String ?? ""
+    if role == "AXApplication" && depth > 0 { return }
     var d: CFTypeRef?; AXUIElementCopyAttributeValue(el, kAXDescriptionAttribute as CFString, &d)
     var t: CFTypeRef?; AXUIElementCopyAttributeValue(el, kAXTitleAttribute as CFString, &t)
-    let role = r as? String ?? ""
-    let label = [t as? String, d as? String].compactMap { $0 }.joined(separator: " ")
+    var id: CFTypeRef?; AXUIElementCopyAttributeValue(el, kAXIdentifierAttribute as CFString, &id)
+    let label = [t as? String, d as? String, id as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
     if match(el, role, label) { hits.append(el) }
     var k: CFTypeRef?
     if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &k) == .success,
@@ -42,20 +51,22 @@ func findElements(root: AXUIElement, maxDepth: Int = 22, match: (AXUIElement, St
 }
 
 if cmd == "typing" {
-  let areas = findElements(root: axApp) { _, role, label in
-    role == "AXTextArea" && (label.localizedCaseInsensitiveContains("message") || label.localizedCaseInsensitiveContains("imessage") || label.isEmpty)
+  let areas = findElements(root: mainWin) { _, role, label in
+    (role == "AXTextArea" || role == "AXTextField") &&
+    !label.localizedCaseInsensitiveContains("Search") &&
+    !label.localizedCaseInsensitiveContains("To:")
   }
   guard let compose = areas.last else {
-    fputs("{\"event\":\"typing_error\",\"error\":\"compose AXTextArea not found\"}\n", stderr)
+    fputs("{\"event\":\"typing_error\",\"error\":\"compose field not found\"}\n", stderr)
     exit(1)
   }
   AXUIElementSetAttributeValue(compose, kAXFocusedAttribute as CFString, kCFBooleanTrue)
   if arg == "on" {
-    AXUIElementSetAttributeValue(compose, kAXValueAttribute as CFString, " " as CFString)
-    print("{\"event\":\"typing_indicator\",\"state\":\"on\"}")
+    let err = AXUIElementSetAttributeValue(compose, kAXValueAttribute as CFString, " " as CFString)
+    print("{\"event\":\"typing_indicator\",\"state\":\"on\",\"err\":\(err.rawValue)}")
   } else {
-    AXUIElementSetAttributeValue(compose, kAXValueAttribute as CFString, "" as CFString)
-    print("{\"event\":\"typing_indicator\",\"state\":\"off\"}")
+    let err = AXUIElementSetAttributeValue(compose, kAXValueAttribute as CFString, "" as CFString)
+    print("{\"event\":\"typing_indicator\",\"state\":\"off\",\"err\":\(err.rawValue)}")
   }
   exit(0)
 }
@@ -77,10 +88,9 @@ if cmd == "react" {
     exit(2)
   }
 
-  // Find the latest message bubble / row in Messages.app and invoke AXShowMenu -> Tapback
-  let bubbles = findElements(root: axApp) { _, role, label in
+  let bubbles = findElements(root: mainWin) { _, role, label in
     (role == "AXGroup" || role == "AXTextArea" || role == "AXStaticText") &&
-    (label.localizedCaseInsensitiveContains("Your iMessage") || label.localizedCaseInsensitiveContains("iMessage") || label.localizedCaseInsensitiveContains("Message"))
+    (label.localizedCaseInsensitiveContains("Balloon") || label.localizedCaseInsensitiveContains("Your iMessage") || label.localizedCaseInsensitiveContains("iMessage"))
   }
   guard let latest = bubbles.last else {
     fputs("{\"event\":\"react_error\",\"error\":\"no message bubble found\"}\n", stderr)
@@ -89,9 +99,9 @@ if cmd == "react" {
   app.activate()
   usleep(150_000)
   let menuErr = AXUIElementPerformAction(latest, kAXShowMenuAction as CFString)
-  usleep(300_000)
+  usleep(350_000)
 
-  let buttons = findElements(root: axApp, maxDepth: 16) { _, role, label in
+  let buttons = findElements(root: mainWin, maxDepth: 18) { _, role, label in
     (role == "AXButton" || role == "AXMenuItem") && label.localizedCaseInsensitiveContains(targetName)
   }
   if let btn = buttons.first {
@@ -99,7 +109,6 @@ if cmd == "react" {
     print("{\"event\":\"tapback_sent\",\"reaction\":\"\(targetName)\",\"menuErr\":\(menuErr.rawValue),\"pressErr\":\(err.rawValue)}")
     exit(err == .success ? 0 : 1)
   } else {
-    // Fallback: dismiss context menu cleanly
     fputs("{\"event\":\"react_error\",\"error\":\"tapback button not found\",\"target\":\"\(targetName)\",\"menuErr\":\(menuErr.rawValue)}\n", stderr)
     exit(1)
   }
