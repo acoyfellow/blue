@@ -6,6 +6,7 @@ import { parseSwitchboardCommand, matchSession, formatThreadsList, type SessionS
 import { classifyReaction } from "../src/reaction-classifier";
 import { extractSharedUrl } from "../src/url-share";
 import { pickSlowAck } from "../src/slow-ack";
+import { triageMessage } from "../src/triage";
 import { parseGroupConcierge, formatGroupCatchupPrompt } from "../src/group-concierge";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
@@ -83,7 +84,7 @@ const SLOW_ACK_MS = Number(process.env.BLUE_SLOW_ACK_MS || "10000");
 let pendingAckTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSlowAckIdx: number | undefined = undefined;
 
-function scheduleSlowTurnAck(inboundRowId: number) {
+function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, customText?: string) {
   if (pendingAckTimer) clearTimeout(pendingAckTimer);
   pendingAckTimer = setTimeout(() => {
     pendingAckTimer = null;
@@ -93,11 +94,11 @@ function scheduleSlowTurnAck(inboundRowId: number) {
       triggerUx(["typing", "off"]);
       const ack = pickSlowAck(lastSlowAckIdx);
       lastSlowAckIdx = ack.index;
-      sendSmsReply(OWNER, ack.text);
+      sendSmsReply(OWNER, customText || ack.text);
       setTimeout(() => triggerUx(["typing", "on"]), 600);
       console.log(JSON.stringify({ event: "slow_turn_ack_sent", inboundRowId, ts: new Date().toISOString() }));
     } catch {}
-  }, SLOW_ACK_MS);
+  }, delayMs);
 }
 
 function triggerUx(args: string[]) {
@@ -162,10 +163,11 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     return;
   }
   markThreadRead();
-  const reaction = classifyReaction(cmd.text);
-  triggerUx(["react", reaction]);
+  const triage = await triageMessage(cmd.text);
+  console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
+  triggerUx(["react", triage.reaction]);
   setTimeout(() => triggerUx(["typing", "on"]), 900);
-  scheduleSlowTurnAck(rowid);
+  scheduleSlowTurnAck(rowid, triage.ackDelayMs, triage.ackMessage);
   const shared = extractSharedUrl(cmd.text);
   const payload = shared
     ? `[Shared URL: ${shared.url}]${shared.note ? ` ${shared.note}` : ""} (Summarize TL;DR concisely and reply over iMessage with a visual preview if helpful)`
