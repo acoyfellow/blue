@@ -133,6 +133,8 @@ function saveConference(state: ConferenceState) {
 
 
 let typingHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let lastReactAt = 0;
+const REACT_COOLDOWN_MS = 5_000;
 function stopTypingHeartbeat() {
   if (typingHeartbeatTimer) {
     clearInterval(typingHeartbeatTimer);
@@ -249,8 +251,10 @@ async function handleInbound(rowid: number, sender: string, body: string) {
   console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
   // Only Tapback if this inbound rowid is still the exact bottom-most message in chat.db (never hit a wrong/outbound bubble)
   const latestMsg = db.query("SELECT ROWID, is_from_me FROM message WHERE COALESCE(associated_message_type, 0) = 0 ORDER BY ROWID DESC LIMIT 1").get() as { ROWID: number; is_from_me: number } | null;
-  if (latestMsg && latestMsg.ROWID === rowid && latestMsg.is_from_me === 0) {
-    // Run react synchronously BEFORE typing on so Messages.app AX never races between Cmd+T and compose focus
+  const nowMs = Date.now();
+  if (latestMsg && latestMsg.ROWID === rowid && latestMsg.is_from_me === 0 && nowMs - lastReactAt >= REACT_COOLDOWN_MS) {
+    // Run react synchronously BEFORE typing on + 5s burst cooldown so Cmd+T never toggle-removes on rapid multi-message bursts
+    lastReactAt = nowMs;
     const uxBin = join(homedir(), "blue/native/blue-ux");
     if (existsSync(uxBin)) Bun.spawnSync([uxBin, "react", triage.reaction]);
   }
