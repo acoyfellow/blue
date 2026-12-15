@@ -244,7 +244,7 @@ export default {
 
 
     if (url.pathname === '/api/triage' && request.method === 'POST') {
-      const body = (await request.json().catch(() => ({}))) as { text?: string };
+      const body = (await request.json().catch(() => ({}))) as { text?: string; context?: Record<string, unknown> };
       const text = (body.text ?? '').trim();
       if (!text) return Response.json({ error: 'text required' }, { status: 400 });
       try {
@@ -253,9 +253,9 @@ export default {
             {
               role: 'system',
               content:
-                'You are a fast System-1 SMS triage router. Return ONLY compact JSON with keys: complexity (trivial|quick|moderate|heavy), intent (chat|question|ops_check|bug|media|research|build), reaction (love|like|dislike|laugh|emphasis|question), ackDelayMs (number: 15000 trivial, 8000 quick, 5000 moderate, 2500 heavy), ackMessage (short tailored 1-sentence ack), score (0-100).',
+                'You are a fast System-1 SMS triage router. Use BOTH the message and live behavioral context (burstCount, recentMessages, secondsSinceLastReply). Return ONLY compact JSON with keys: complexity (trivial|quick|moderate|heavy), intent (chat|question|ops_check|bug|media|research|build), urgency (low|normal|high|critical), burstStrategy (respond_now|coalesce_wait|interrupt_and_steer), reaction (love|like|dislike|laugh|emphasis|question), ackDelayMs (1500 critical, 2500 heavy/high, 5000 moderate, 8000 quick, 15000 trivial), ackMessage (short tailored 1-sentence ack), score (0-100).',
             },
-            { role: 'user', content: text.slice(0, 500) },
+            { role: 'user', content: JSON.stringify({ text: text.slice(0, 500), context: body.context ?? {} }) },
           ],
           max_tokens: 140,
           temperature: 0,

@@ -163,6 +163,28 @@ function startTypingHeartbeat(inboundRowId: number) {
   }, 12_000);
 }
 
+
+function buildTriageContext() {
+  try {
+    const now = Date.now();
+    const recent = db.query(`
+      SELECT is_from_me, text, date
+      FROM message
+      WHERE COALESCE(associated_message_type, 0) = 0 AND text IS NOT NULL AND length(trim(text)) > 0
+      ORDER BY ROWID DESC LIMIT 5
+    `).all() as Array<{ is_from_me: number; text: string; date: number }>;
+    const mapped = recent.map((r) => {
+      const tsMs = APPLE_EPOCH_MS + Math.floor(r.date / 1e6);
+      return { from: (r.is_from_me === 1 ? "blue" : "owner") as "blue" | "owner", text: r.text.slice(0, 120), ageSec: Math.max(0, Math.round((now - tsMs) / 1000)) };
+    });
+    const burstCount = mapped.filter((m) => m.from === "owner" && m.ageSec <= 15).length;
+    const lastBlue = mapped.find((m) => m.from === "blue");
+    return { burstCount, secondsSinceLastReply: lastBlue?.ageSec, recentMessages: mapped };
+  } catch {
+    return { burstCount: 1 };
+  }
+}
+
 function scheduleSlowTurnAck(inboundRowId: number, delayMs = SLOW_ACK_MS, customText?: string) {
   ackTracker.schedule(inboundRowId);
   if (pendingAckTimer) clearTimeout(pendingAckTimer);
@@ -247,8 +269,8 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     return;
   }
   markThreadRead();
-  const triage = await triageMessage(cmd.text);
-  console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
+  const triage = await triageMessage(cmd.text, { ctx: buildTriageContext() });
+  console.log(JSON.stringify({ event: "triage", rowid, complexity: triage.complexity, intent: triage.intent, urgency: triage.urgency, burstStrategy: triage.burstStrategy, reaction: triage.reaction, ackDelayMs: triage.ackDelayMs, score: triage.score, source: triage.source, ts: new Date().toISOString() }));
   // Only Tapback if this inbound rowid is still the exact bottom-most message in chat.db (never hit a wrong/outbound bubble)
   const latestMsg = db.query("SELECT ROWID, is_from_me FROM message WHERE COALESCE(associated_message_type, 0) = 0 ORDER BY ROWID DESC LIMIT 1").get() as { ROWID: number; is_from_me: number } | null;
   const nowMs = Date.now();
