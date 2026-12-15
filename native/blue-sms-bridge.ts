@@ -136,12 +136,9 @@ async function handleInbound(rowid: number, sender: string, body: string) {
     console.log(JSON.stringify({ event: "switchboard_switch", sessionId: hit.id, name: hit.name, ts: new Date().toISOString() }));
     return;
   }
-  const now = Date.now();
-  const isRapidFollowup = now - lastInboundAt < 15_000;
-  lastInboundAt = now;
   markThreadRead();
-  if (isRapidFollowup) triggerUx(["react", "like"]);
-  triggerUx(["typing", "on"]);
+  triggerUx(["react", "like"]);
+  setTimeout(() => triggerUx(["typing", "on"]), 900);
   await injectToMyAx(getSessionId(), rowid, sender, cmd.text);
 }
 
@@ -160,7 +157,7 @@ const query = db.query(`
   LEFT JOIN handle h ON m.handle_id = h.ROWID
   LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
   LEFT JOIN chat c ON c.ROWID = cmj.chat_id
-  WHERE m.ROWID > ? AND m.is_from_me = 0
+  WHERE m.ROWID > ? AND m.is_from_me = 0 AND COALESCE(m.associated_message_type, 0) = 0
   ORDER BY m.ROWID ASC
 `);
 
