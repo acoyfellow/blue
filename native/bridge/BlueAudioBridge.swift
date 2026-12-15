@@ -1,12 +1,13 @@
 // BlueAudioBridge.swift — TCC-compliant macOS .app audio bridge for Blue.
 //
 // Reads 16 kHz mono Int16 PCM from "Blue Tap" (1-way input paired with "Blue Ear")
-// and streams raw binary PCM continuously over a persistent WebSocket to
-// wss://blue-voice.customer0.dev/ws.
+// and streams raw binary PCM continuously over a persistent WebSocket directly to
+// my-ax's voice-think-agent (wss://my.ax.cloudflare.dev/agents/voice-think-agent/<sessionId>)
+// authenticated via `cloudflared access token`, OR to a custom BLUE_VOICE_WS_URL.
 //
 // Receives binary audio (MP3/WAV) back on the same WebSocket and plays it directly
-// to "Blue Out" (1-way output paired with "Blue Mic") via CoreAudio UID, with instant
-// barge-in on {"type":"barge_in"} and non-zero RMS verification telemetry.
+// to "Blue Out" (1-way output paired with "Blue Mic") via CoreAudio UID, with
+// strict single-session exclusivity (PID lockfile) and zero Chrome tabs.
 import AVFoundation
 import CoreAudio
 import Foundation
@@ -57,28 +58,60 @@ func emitJson(_ dict: [String: Any], auditPath: String? = nil) {
     }
 }
 
+func fetchCloudflaredToken(appUrl: String) -> String {
+    let candidates = ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"]
+    guard let bin = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return "" }
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: bin)
+    proc.arguments = ["access", "token", "-app=\(appUrl)"]
+    let pipe = Pipe()
+    proc.standardOutput = pipe
+    proc.standardError = Pipe()
+    try? proc.run()
+    proc.waitUntilExit()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+}
+
+// Strict single-session exclusivity: terminate any prior BlueAudioBridge cleanly
+let pidFile = "/tmp/blue-audio-bridge.pid"
+if let prev = try? String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+   let prevPid = Int32(prev), prevPid > 1, prevPid != getpid() {
+    kill(prevPid, SIGTERM)
+    usleep(200_000)
+}
+try? "\(getpid())\n".write(toFile: pidFile, atomically: true, encoding: .utf8)
+
 final class BluePlayer: NSObject, AVAudioPlayerDelegate {
     private let outUid: String
     private var player: AVAudioPlayer?
+    private var queue: [Data] = []
     private let lock = NSLock()
+    private var muteUntil: Date = .distantPast
 
     init(outUid: String) {
         self.outUid = outUid
     }
 
-    private var muteUntil: Date = .distantPast
-
     var isMutedUpstream: Bool {
         lock.lock()
         defer { lock.unlock() }
         if let p = player, p.isPlaying { return true }
+        if !queue.isEmpty { return true }
         return Date() < muteUntil
     }
 
-    func play(data: Data) {
+    func enqueue(data: Data) {
         lock.lock()
         defer { lock.unlock() }
-        player?.stop()
+        if let p = player, p.isPlaying {
+            queue.append(data)
+            return
+        }
+        startLocked(data: data)
+    }
+
+    private func startLocked(data: Data) {
         do {
             let p = try AVAudioPlayer(data: data)
             p.currentDevice = outUid
@@ -89,18 +122,30 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
             muteUntil = Date().addingTimeInterval(p.duration + 0.35)
         } catch {
             emitJson(["event": "play_error", "error": error.localizedDescription])
+            player = nil
+            if !queue.isEmpty {
+                let next = queue.removeFirst()
+                startLocked(data: next)
+            }
         }
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         lock.lock()
-        muteUntil = Date().addingTimeInterval(0.35)
-        lock.unlock()
+        defer { lock.unlock() }
+        self.player = nil
+        if !queue.isEmpty {
+            let next = queue.removeFirst()
+            startLocked(data: next)
+        } else {
+            muteUntil = Date().addingTimeInterval(0.35)
+        }
     }
 
     func stop() {
         lock.lock()
         defer { lock.unlock() }
+        queue.removeAll()
         player?.stop()
         player = nil
         muteUntil = .distantPast
@@ -108,12 +153,14 @@ final class BluePlayer: NSObject, AVAudioPlayerDelegate {
 }
 
 let env = ProcessInfo.processInfo.environment
-let wsUrlStr = env["BLUE_VOICE_WS_URL"] ?? "wss://blue-voice.customer0.dev/ws"
+let sessionId = env["BLUE_SESSION_ID"] ?? "sess_live_ws"
+let myaxHost = env["BLUE_MYAX_HOST"] ?? "my.ax.cloudflare.dev"
+let explicitWs = env["BLUE_VOICE_WS_URL"]
+let isMyAxMode = (explicitWs == nil) || (explicitWs?.contains("/agents/voice-think-agent/") == true)
 let token = env["BLUE_VOICE_TOKEN"] ?? ""
 let inName = env["BLUE_TAP_DEVICE"] ?? "Blue Tap"
 let outName = env["BLUE_OUT_DEVICE"] ?? "Blue Out"
 let auditPath = env["BLUE_VOICE_AUDIT"]
-let sessionId = env["BLUE_SESSION_ID"] ?? "sess_live_ws"
 
 guard let inDev = allAudioDevices().first(where: { deviceString($0, kAudioObjectPropertyName) == inName }) else {
     emitJson(["event": "error", "detail": "input device not found: \(inName)"])
@@ -126,20 +173,47 @@ guard let outDev = allAudioDevices().first(where: { deviceString($0, kAudioObjec
 }
 
 let bluePlayer = BluePlayer(outUid: outUid)
-
 let urlSession = URLSession(configuration: .default)
 let wsLock = NSLock()
 var currentWs: URLSessionWebSocketTask?
 
+func sendJSON(_ obj: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: obj),
+          let str = String(data: data, encoding: .utf8) else { return }
+    wsLock.lock()
+    let ws = currentWs
+    wsLock.unlock()
+    ws?.send(.string(str)) { _ in }
+}
+
 func connectWs() {
-    var req = URLRequest(url: URL(string: wsUrlStr)!)
-    if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    let urlStr: String
+    if let explicit = explicitWs, !explicit.isEmpty {
+        urlStr = explicit
+    } else {
+        urlStr = "wss://\(myaxHost)/agents/voice-think-agent/\(sessionId)?_pk=\(UUID().uuidString.lowercased())"
+    }
+    var req = URLRequest(url: URL(string: urlStr)!)
     req.setValue(sessionId, forHTTPHeaderField: "x-blue-session-id")
+    if isMyAxMode {
+        let cfTok = env["BLUE_CF_ACCESS_TOKEN"] ?? fetchCloudflaredToken(appUrl: "https://\(myaxHost)")
+        if !cfTok.isEmpty {
+            req.setValue(cfTok, forHTTPHeaderField: "cf-access-token")
+        }
+        req.setValue("https://\(myaxHost)", forHTTPHeaderField: "Origin")
+    } else if !token.isEmpty {
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+
     let task = urlSession.webSocketTask(with: req)
     wsLock.lock()
     currentWs = task
     wsLock.unlock()
     task.resume()
+    if isMyAxMode {
+        sendJSON(["type": "hello", "protocol_version": 1])
+        sendJSON(["type": "start_call"])
+    }
     receiveLoop(task)
 }
 
@@ -149,14 +223,18 @@ func receiveLoop(_ task: URLSessionWebSocketTask) {
         case .success(let msg):
             switch msg {
             case .data(let audioData):
-                bluePlayer.play(data: audioData)
+                emitJson(["event": "rx_audio", "bytes": audioData.count, "sessionId": sessionId])
+                bluePlayer.enqueue(data: audioData)
             case .string(let text):
                 if let d = text.data(using: .utf8),
                    let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-                    if (obj["type"] as? String) == "barge_in" {
+                    let typ = obj["type"] as? String ?? ""
+                    if typ == "barge_in" || typ == "interrupt" {
                         bluePlayer.stop()
                     }
-                    emitJson(obj, auditPath: (obj["type"] as? String) == "voice_turn" ? auditPath : nil)
+                    if typ != "cf_agent_mcp_servers" && typ != "cf_agent_state" {
+                        emitJson(obj, auditPath: (typ == "voice_turn" || typ == "transcript_end") ? auditPath : nil)
+                    }
                 }
             @unknown default:
                 break
@@ -164,12 +242,26 @@ func receiveLoop(_ task: URLSessionWebSocketTask) {
             receiveLoop(task)
         case .failure(let err):
             emitJson(["event": "ws_reconnecting", "detail": err.localizedDescription])
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.35) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
                 connectWs()
             }
         }
     }
 }
+
+// Graceful shutdown on SIGTERM: send end_call and close socket
+signal(SIGTERM, SIG_IGN)
+let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+termSrc.setEventHandler {
+    if isMyAxMode { sendJSON(["type": "end_call"]) }
+    wsLock.lock()
+    currentWs?.cancel(with: .normalClosure, reason: nil)
+    wsLock.unlock()
+    usleep(100_000)
+    exit(0)
+}
+termSrc.resume()
+
 connectWs()
 
 let engine = AVAudioEngine()
@@ -197,6 +289,8 @@ guard let converter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
 
 var maxRmsSeen: Float = 0
 var chunkCount = 0
+var isSpeaking = false
+var lastSpeechAt = Date.distantPast
 
 input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
     let ratio = 16_000.0 / hwFormat.sampleRate
@@ -217,7 +311,7 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
     let n = Int(outBuf.frameLength)
     var sumSq: Float = 0
     for i in 0..<n {
-        let boosted = max(-32767.0, min(32767.0, Float(int16Ptr[i]) * 3.0))
+        let boosted = max(-32767.0, min(32767.0, Float(int16Ptr[i]) * 2.5))
         int16Ptr[i] = Int16(boosted)
         let f = boosted / 32768.0
         sumSq += f * f
@@ -226,11 +320,25 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
     if rms > maxRmsSeen { maxRmsSeen = rms }
     chunkCount += 1
     if chunkCount % 100 == 0 {
-        emitJson(["event": "telemetry", "chunks": chunkCount, "maxRms": maxRmsSeen, "inDevice": inName, "outDevice": outName])
+        emitJson(["event": "telemetry", "chunks": chunkCount, "maxRms": maxRmsSeen, "inDevice": inName, "outDevice": outName, "sessionId": sessionId])
     }
 
-    // Send silence upstream while Blue is speaking (+350ms tail) so phone speaker echo never loops back
-    let bytes = bluePlayer.isMutedUpstream ? Data(count: n * 2) : Data(bytes: int16Ptr, count: n * 2)
+    let muted = bluePlayer.isMutedUpstream
+    if isMyAxMode && !muted {
+        let now = Date()
+        if rms > 0.015 {
+            lastSpeechAt = now
+            if !isSpeaking {
+                isSpeaking = true
+                sendJSON(["type": "start_of_speech"])
+            }
+        } else if isSpeaking && now.timeIntervalSince(lastSpeechAt) > 0.7 {
+            isSpeaking = false
+            sendJSON(["type": "end_of_speech"])
+        }
+    }
+
+    let bytes = muted ? Data(count: n * 2) : Data(bytes: int16Ptr, count: n * 2)
     wsLock.lock()
     let activeWs = currentWs
     wsLock.unlock()
@@ -239,9 +347,9 @@ input.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { pcm, _ in
 
 do {
     try engine.start()
-    emitJson(["event": "bridge_started", "inDevice": inName, "outDevice": outName, "ws": wsUrlStr, "sessionId": sessionId])
+    emitJson(["event": "bridge_started", "mode": isMyAxMode ? "myax_direct_ws" : "custom_ws", "sessionId": sessionId, "inDevice": inName, "outDevice": outName])
 } catch {
-    emitJson(["event": "error", "detail": error.localizedDescription])
+    emitJson(["event": "error", "detail": "engine.start failed: \(error.localizedDescription)"])
     exit(1)
 }
 
