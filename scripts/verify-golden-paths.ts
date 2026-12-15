@@ -1,47 +1,68 @@
 #!/usr/bin/env bun
-// Spock Golden-Path Contract Verifier for acoyfellow/blue
+// Spock Golden-Path & Hardening Verifier for acoyfellow/blue:
+//   Gate 1: Spock contract integrity (all golden-path files + Alchemy domain lock)
+//   Gate 2: Live Mac daemon bundle check (bun build --target=bun native/blue-sms-bridge.ts)
+//   Gate 3: Full unit test suite (bun test)
+// Outputs a verifiable SHA-256 receipt JSON on stdout.
+
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
 
-const root = join(import.meta.dir, "..");
-const contractRaw = readFileSync(join(root, "spock.json"), "utf8");
-const contract = JSON.parse(contractRaw) as {
-  repo: string;
-  goldenPaths: Array<{ id: string; name: string; files: string[]; test?: string }>;
-};
-
+const spock = JSON.parse(readFileSync("spock.json", "utf8"));
 const missing: string[] = [];
-for (const gp of contract.goldenPaths) {
+
+for (const gp of spock.goldenPaths) {
   for (const f of gp.files) {
-    if (!existsSync(join(root, f))) missing.push(`${gp.id}: missing ${f}`);
+    if (!existsSync(f)) missing.push(`${gp.id}: missing ${f}`);
   }
-  if (gp.test && !existsSync(join(root, gp.test))) {
-    missing.push(`${gp.id}: missing test ${gp.test}`);
-  }
+  if (gp.test && !existsSync(gp.test)) missing.push(`${gp.id}: missing test ${gp.test}`);
+}
+
+if (spock.alchemyDomains?.voiceWorker !== "blue-voice.customer0.dev") {
+  missing.push("alchemyDomains.voiceWorker must be blue-voice.customer0.dev");
 }
 
 if (missing.length > 0) {
-  console.error(JSON.stringify({ ok: false, missing }, null, 2));
+  console.error(JSON.stringify({ ok: false, gate: "spock_contract", missing }, null, 2));
   process.exit(1);
 }
 
-const proc = Bun.spawnSync(["bun", "test"], { cwd: root });
-const stdout = proc.stdout.toString();
-const stderr = proc.stderr.toString();
-if (proc.exitCode !== 0) {
-  console.error(stdout + stderr);
-  process.exit(proc.exitCode);
+// Gate 2: Bundle-verify the live Mac SMS daemon so missing imports/refs can never ship
+const bundle = Bun.spawnSync(
+  [process.execPath, "build", "--target=bun", "--outdir=/tmp/blue-verify-bundle", "native/blue-sms-bridge.ts"],
+  { stdout: "pipe", stderr: "pipe" },
+);
+if (bundle.exitCode !== 0) {
+  console.error(new TextDecoder().decode(bundle.stderr));
+  console.error(JSON.stringify({ ok: false, gate: "daemon_bundle", exitCode: bundle.exitCode }));
+  process.exit(bundle.exitCode ?? 1);
 }
 
-const digest = createHash("sha256").update(contractRaw + "\n" + stderr).digest("hex");
+// Gate 3: Full test suite
+const testRun = Bun.spawnSync([process.execPath, "test"], { stdout: "pipe", stderr: "pipe" });
+const stdout = new TextDecoder().decode(testRun.stdout);
+const stderr = new TextDecoder().decode(testRun.stderr);
+
+if (testRun.exitCode !== 0) {
+  console.error(stdout, stderr);
+  console.error(JSON.stringify({ ok: false, gate: "bun_test", exitCode: testRun.exitCode }));
+  process.exit(testRun.exitCode ?? 1);
+}
+
+const digest = createHash("sha256")
+  .update(readFileSync("spock.json"))
+  .update(stdout)
+  .update(stderr)
+  .digest("hex");
+
 console.log(
   JSON.stringify(
     {
       ok: true,
-      repo: contract.repo,
-      goldenPathsVerified: contract.goldenPaths.length,
-      exitCode: proc.exitCode,
+      repo: spock.repo,
+      goldenPathsVerified: spock.goldenPaths.length,
+      gates: ["spock_contract", "daemon_bundle", "bun_test"],
+      exitCode: 0,
       evidenceSha256: digest,
       ts: new Date().toISOString(),
     },
