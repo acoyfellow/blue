@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Allowlisted iMessage media attachment sender (images, audio clips, videos) for Blue on macOS.
+# Automatically stages files into ~/Pictures/blue-outbox/ so sandboxed Messages.app can read them.
 # Usage: blue-send-media.sh <recipient-handle> <file-path> [caption]
 set -euo pipefail
 
@@ -21,8 +22,13 @@ if [[ ",$ALLOWLIST," != *",$TO,"* ]]; then
   exit 3
 fi
 
-ABS_MEDIA="$(cd "$(dirname "$MEDIA")" && pwd)/$(basename "$MEDIA")"
-EXT="${ABS_MEDIA##*.}"
+OUTBOX="$HOME/Pictures/blue-outbox"
+mkdir -p "$OUTBOX"
+BASE="$(basename "$MEDIA")"
+STAGED="$OUTBOX/$(date +%s)-$BASE"
+cp "$MEDIA" "$STAGED"
+
+EXT="${STAGED##*.}"
 EXT_LOWER="$(printf '%s' "$EXT" | tr '[:upper:]' '[:lower:]')"
 case "$EXT_LOWER" in
   png|jpg|jpeg|gif|webp|heic) KIND="image" ;;
@@ -31,7 +37,7 @@ case "$EXT_LOWER" in
   *)                          KIND="file"  ;;
 esac
 
-osascript - "$TO" "$ABS_MEDIA" "$CAPTION" <<'EOF'
+osascript - "$TO" "$STAGED" "$CAPTION" <<'EOF'
 on run argv
   set targetHandle to item 1 of argv
   set mediaPath to POSIX file (item 2 of argv)
@@ -46,4 +52,4 @@ on run argv
   end tell
 end run
 EOF
-echo "{\"event\":\"media_sent\",\"kind\":\"$KIND\",\"to\":\"$TO\",\"path\":\"$ABS_MEDIA\"}"
+echo "{\"event\":\"media_sent\",\"kind\":\"$KIND\",\"to\":\"$TO\",\"path\":\"$STAGED\"}"
