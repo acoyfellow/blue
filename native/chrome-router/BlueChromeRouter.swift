@@ -45,7 +45,7 @@ func findChromeProcessObjects() -> [AudioObjectID] {
         var bSz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         if AudioObjectGetPropertyData(p, &bAddr, 0, nil, &bSz, &bRef) == noErr,
            let bid = bRef?.takeRetainedValue() as String?,
-           bid.lowercased().contains("chrome") {
+           bid.hasPrefix("com.google.Chrome") {
             out.append(p)
         }
     }
