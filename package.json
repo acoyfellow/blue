@@ -12,7 +12,7 @@
     "./mcp": "./src/mcp.ts"
   },
   "bin": {
-    "blue": "./src/cli.ts"
+    "blue": "./scripts/cli.ts"
   },
   "scripts": {
     "test": "bun test",
