@@ -12,6 +12,7 @@ import { applyConferenceMutation, parseConferenceCommand, type ConferenceState }
 import { classifyInboundTapback, normalizeTargetGuid } from "../src/tapback-control";
 import { classifyInboundAttachment, formatInboundMediaContext } from "../src/inbound-media";
 import { TriageAckTracker } from "../src/ack-cleanup";
+const ackTracker = new TriageAckTracker();
 import { parseGroupConcierge, formatGroupCatchupPrompt } from "../src/group-concierge";
 
 const OWNER = process.env.BLUE_OWNER || "+12152601407";
