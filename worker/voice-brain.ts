@@ -229,7 +229,7 @@ export default {
         ok: true,
         service: 'blue-voice-brain',
         transports: ['ws:/ws', 'http:/voice'],
-        models: { stt: 'flux|nova-3|whisper', llm: 'llama-3.1-8b-instruct-fast', tts: 'aura-2-en' },
+        models: { stt: 'flux|nova-3|whisper', llm: 'llama-3.1-8b-instruct-fast', tts: 'aura-2-en', triage: '@cf/cloudflare/clef-2' },
       });
     }
 
@@ -241,6 +241,36 @@ export default {
       }
     }
 
+
+
+    if (url.pathname === '/api/triage' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { text?: string };
+      const text = (body.text ?? '').trim();
+      if (!text) return Response.json({ error: 'text required' }, { status: 400 });
+      try {
+        const aiRes = (await env.AI.run('@cf/cloudflare/clef-2', {
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a fast System-1 SMS triage router. Return ONLY compact JSON with keys: complexity (trivial|quick|moderate|heavy), intent (chat|question|ops_check|bug|media|research|build), reaction (love|like|dislike|laugh|emphasis|question), ackDelayMs (number: 15000 trivial, 8000 quick, 5000 moderate, 2500 heavy), ackMessage (short tailored 1-sentence ack), score (0-100).',
+            },
+            { role: 'user', content: text.slice(0, 500) },
+          ],
+          max_tokens: 140,
+          temperature: 0,
+        })) as { response?: string };
+        const raw = typeof aiRes?.response === 'string' ? aiRes.response : JSON.stringify(aiRes);
+        const match = raw.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]);
+          return Response.json({ ...parsed, model: '@cf/cloudflare/clef-2', source: 'remote' });
+        }
+        return Response.json({ error: 'unparseable_clef2', raw }, { status: 502 });
+      } catch (err) {
+        return Response.json({ error: String(err) }, { status: 502 });
+      }
+    }
 
     if (url.pathname === '/speak' && request.method === 'POST') {
       const body = (await request.json()) as { text?: string; sessionId?: string };

@@ -135,13 +135,15 @@ export function triageMessageLocal(text: string, seed = Date.now()): TriageDecis
   };
 }
 
+export const DEFAULT_TRIAGE_URL = "https://blue-voice.customer0.dev/api/triage";
+
 export async function triageMessage(text: string, opts?: { remoteUrl?: string; timeoutMs?: number }): Promise<TriageDecision> {
   const local = triageMessageLocal(text);
-  const url = opts?.remoteUrl ?? process.env.BLUE_TRIAGE_URL;
+  const url = opts?.remoteUrl ?? process.env.BLUE_TRIAGE_URL ?? DEFAULT_TRIAGE_URL;
   if (!url) return local;
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), opts?.timeoutMs ?? 450);
+    const timer = setTimeout(() => ctrl.abort(), opts?.timeoutMs ?? 900);
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
